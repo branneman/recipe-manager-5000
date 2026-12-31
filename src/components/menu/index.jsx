@@ -1,7 +1,7 @@
 import { signOut } from 'firebase/auth'
 import { ref, update } from 'firebase/database'
 import { useObjectVal } from 'react-firebase-hooks/database'
-import { Link as RouterLink } from 'react-router-dom'
+import { Link as RouterLink } from 'react-router'
 
 import { auth, db } from '../../util/firebase'
 

@@ -1,6 +1,6 @@
 import { ref } from 'firebase/database'
 import { useObjectVal } from 'react-firebase-hooks/database'
-import { Link as RouterLink } from 'react-router-dom'
+import { Link as RouterLink } from 'react-router'
 
 import { db } from '../../util/firebase'
 

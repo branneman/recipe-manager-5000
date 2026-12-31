@@ -2,7 +2,7 @@ import { ref, set, update } from 'firebase/database'
 import { DateTime } from 'luxon'
 import { filter, prop, toPairs } from 'ramda'
 import { useListVals, useObjectVal } from 'react-firebase-hooks/database'
-import { Link as RouterLink, useParams } from 'react-router-dom'
+import { Link as RouterLink, useParams } from 'react-router'
 import { v4 as uuid } from 'uuid'
 
 import { db } from '../../util/firebase'

@@ -2,6 +2,7 @@ import pkg from '../../../package.json'
 import AuthContext from '../../context/auth'
 import Header from '../header'
 import Loader from '../loader'
+import ScrollRestoration from '../scroll-restoration'
 import UpdateCheck from '../update-check'
 import './index.css'
 import '@fontsource/roboto/300.css'
@@ -11,7 +12,7 @@ import '@fontsource/roboto/700.css'
 import { ref } from 'firebase/database'
 import { useContext } from 'react'
 import { useObjectVal } from 'react-firebase-hooks/database'
-import { Outlet } from 'react-router-dom'
+import { Outlet } from 'react-router'
 
 import { db } from '../../util/firebase'
 
@@ -47,6 +48,7 @@ export default function App() {
   return (
     <ThemeProvider theme={theme}>
       <CssBaseline />
+      <ScrollRestoration />
       <Container maxWidth="sm" sx={{ mt: 2 }}>
         <UpdateCheck appVersion={pkg.version}>
           <Stack

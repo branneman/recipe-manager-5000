@@ -5,7 +5,7 @@ import { ref, set, update } from 'firebase/database'
 import { DateTime } from 'luxon'
 import { useState } from 'react'
 import { useObjectVal } from 'react-firebase-hooks/database'
-import { Link as RouterLink, useParams } from 'react-router-dom'
+import { Link as RouterLink, useParams } from 'react-router'
 import { validate as isUuid, v4 as uuid } from 'uuid'
 
 import { callIfEnterKeyWasPressed } from '../../util/dom'

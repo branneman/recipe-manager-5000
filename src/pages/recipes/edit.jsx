@@ -2,7 +2,7 @@ import { ref, update } from 'firebase/database'
 import { concat, remove } from 'ramda'
 import { useState } from 'react'
 import { useObjectVal } from 'react-firebase-hooks/database'
-import { useParams } from 'react-router-dom'
+import { useParams } from 'react-router'
 import { v4 as uuid } from 'uuid'
 
 import { db } from '../../util/firebase'

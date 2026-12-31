@@ -1,7 +1,7 @@
 import { ref } from 'firebase/database'
 import { DateTime } from 'luxon'
 import { useObjectVal } from 'react-firebase-hooks/database'
-import { Link as RouterLink, useParams } from 'react-router-dom'
+import { Link as RouterLink, useParams } from 'react-router'
 
 import { db } from '../../util/firebase'
 import { sortedMealplanDays } from '../../util/sorting'
