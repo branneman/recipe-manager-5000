@@ -34,6 +34,9 @@ export type CollectionDataMap = {
 
 export type CollectionName = keyof CollectionDataMap
 
+/** The collections that hold an array of documents with an id. */
+export type ArrayCollectionName = 'recipes' | 'meal-plans' | 'shopping-list'
+
 export const COLLECTION_NAMES: readonly CollectionName[] = [
   'recipes',
   'meal-plans',

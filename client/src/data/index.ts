@@ -7,8 +7,17 @@ import {
   subscribeToEvents,
 } from './events.ts'
 import { clearCached, getCached, putCached } from './idb.ts'
+import { shouldRollback, upsertDoc } from './optimistic.ts'
 import { COLLECTION_NAMES, COLLECTION_PATHS, createRegistry } from './store.ts'
-import type { CollectionDataMap, CollectionName, Me } from './store.ts'
+import type {
+  ArrayCollectionName,
+  CollectionDataMap,
+  CollectionName,
+  Me,
+} from './store.ts'
+
+/** The array collections' doc union — the registry boundary's working type. */
+type ArrayDoc = CollectionDataMap[ArrayCollectionName][number]
 
 // The data layer's wiring edge (spec §8.3): the registry singleton, the
 // boot sequence (IDB cache → render immediately → revalidate → persist
@@ -226,4 +235,82 @@ export const patchMe = async (body: {
 export const logout = async (): Promise<void> => {
   await request('/api/auth/logout', { method: 'POST' })
   await clearAllData()
+}
+
+/**
+ * Applies a server-returned doc (a POST/PUT/PATCH response) to a
+ * collection's store and IDB cache — the post-mutation success path.
+ * No-ops when the collection holds no data: fabricating a one-doc
+ * snapshot would pass off a partial list as complete; the SSE
+ * revalidation heals an unloaded collection instead. Epoch-guarded like
+ * every other edge.
+ *
+ * NoInfer keeps the collection type pinned to the `name` argument — the
+ * doc type alone must not widen it (Recipe vs MealPlan vs ShoppingItem).
+ */
+export const applyDoc = async <N extends ArrayCollectionName>(
+  name: N,
+  doc: NoInfer<CollectionDataMap[N][number]>,
+): Promise<void> => {
+  const startedEpoch = epoch
+  const data = registry.get<N>(name).data as readonly ArrayDoc[] | null
+  if (data === null) return
+  // The element-wise transform is typed per doc; the collection type is
+  // restored at the registry boundary (store.ts's own get() casts in the
+  // other direction — same precedent).
+  const next = upsertDoc(data, doc) as CollectionDataMap[N]
+  registry.applySnapshot(name, next)
+  await putCached(name, next)
+  // Defense in depth, as in revalidate/patchMe: a 401 during the cache
+  // write must not leave a pre-clear snapshot behind.
+  if (startedEpoch !== epoch) await clearCached()
+}
+
+/**
+ * A mutation with an optimistic transform of one collection
+ * (controller-carried item: the optimistic apply/rollback arrives with
+ * the screens, on top of the request() mutation path — the 401
+ * interception and epoch guard come from there).
+ *
+ * - `optimistic` (or null when there is nothing to show before the
+ *   response, e.g. a create): applied to the store immediately.
+ * - `mutation` runs through the caller's request() call and returns the
+ *   server's authoritative doc, or null when the endpoint answers 204.
+ * - On success the authoritative doc is applied through applyDoc; a null
+ *   (204) leaves the optimistic state standing until the SSE revalidation
+ *   confirms it.
+ * - On failure the pre-mutation data is restored — but only while the
+ *   optimistic data is still exactly what the store holds: a fresher
+ *   snapshot that landed meanwhile (an SSE revalidate) wins over the
+ *   rollback, and a 401 has already cleared the stores (the epoch moved),
+ *   leaving nothing to roll back to. The error rethrows for the caller.
+ */
+export const optimisticMutation = async <N extends ArrayCollectionName>(
+  name: N,
+  optimistic:
+    | ((data: NoInfer<CollectionDataMap[N]>) => NoInfer<CollectionDataMap[N]>)
+    | null,
+  mutation: () => Promise<NoInfer<CollectionDataMap[N][number]> | null>,
+): Promise<NoInfer<CollectionDataMap[N][number]> | null> => {
+  const startedEpoch = epoch
+  const before = registry.get<N>(name).data
+  const applied =
+    optimistic !== null && before !== null ? optimistic(before) : null
+  if (applied !== null) registry.applySnapshot(name, applied)
+  try {
+    const doc = await mutation()
+    if (startedEpoch !== epoch) return doc
+    if (doc !== null) await applyDoc(name, doc)
+    return doc
+  } catch (error) {
+    if (
+      startedEpoch === epoch &&
+      applied !== null &&
+      before !== null &&
+      shouldRollback(registry.get<N>(name).data, applied)
+    ) {
+      registry.applySnapshot(name, before)
+    }
+    throw error
+  }
 }

@@ -1,5 +1,6 @@
 import { ensureLoaded, registry } from './index.ts'
 import type {
+  ArrayCollectionName,
   CollectionDataMap,
   CollectionName,
   CollectionState,
@@ -24,9 +25,6 @@ export const useCollection = <N extends CollectionName>(
   }, [name])
   return state
 }
-
-/** The collections that hold an array of documents with an id. */
-export type ArrayCollectionName = 'recipes' | 'meal-plans' | 'shopping-list'
 
 /** One document out of a collection, or null while it is not loaded. */
 export const useDoc = <N extends ArrayCollectionName>(

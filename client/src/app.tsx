@@ -1,3 +1,4 @@
+import { ThemeContext, UserContext, useTheme, useUser } from './app-context.ts'
 import { useCollection } from './data/hooks.ts'
 import {
   ensureLoaded,
@@ -13,10 +14,16 @@ import { THEME_STORAGE_KEY, nextTheme, resolveTheme } from './theme.ts'
 import type { ThemeMode } from './theme.ts'
 import { useEffect, useState } from 'react'
 
+import { RecipeEdit } from './pages/recipes/edit.tsx'
+import { RecipeList } from './pages/recipes/list.tsx'
+import { RecipeView } from './pages/recipes/view.tsx'
+
+import { ToastHost } from './components/toast.tsx'
+
 // The app shell (spec §8.6): header with nav links, theme toggle and
-// logout; the auth gate; the router outlet below the header. Screens
-// themselves arrive in Tasks 2.5–2.7; the outlet renders a titled
-// placeholder per route and a NotFound screen for unknown paths.
+// logout; the auth gate; the router outlet below the header. The recipes
+// screens (Task 2.5) are real; the meal-plan and shopping-list routes
+// still render titled placeholders until Tasks 2.6–2.7.
 //
 // The auth gate is rewired through the data layer (Task 2.4, controller
 // ruling): 'me' is a registry collection and the shell renders login vs app
@@ -31,6 +38,10 @@ import { useEffect, useState } from 'react'
 // server value arrives it wins and is persisted locally; the toggle applies
 // optimistically and PATCHes /api/me through the data layer, rolling back
 // on failure.
+//
+// The user/theme context (controller-carried item, Task 2.5): App owns the
+// state and provides both contexts; the shell and the screens consume them
+// through useUser()/useTheme() — no prop drilling as screens multiply.
 
 const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error)
@@ -71,6 +82,21 @@ const RouteScreen = ({ route }: { readonly route: Route }) => (
   </section>
 )
 
+// The router outlet: the recipes screens are real (Task 2.5); the rest
+// keep their titled placeholders until Tasks 2.6–2.7.
+const Outlet = ({ route }: { readonly route: Route }) => {
+  switch (route.name) {
+    case 'recipes':
+      return <RecipeList />
+    case 'recipe':
+      return <RecipeView id={route.params.id ?? ''} />
+    case 'recipe-edit':
+      return <RecipeEdit id={route.params.id ?? ''} />
+    default:
+      return <RouteScreen route={route} />
+  }
+}
+
 const NotFound = ({ path }: { readonly path: string }) => (
   <section>
     <h1>Not found</h1>
@@ -88,6 +114,71 @@ const NotFound = ({ path }: { readonly path: string }) => (
     </p>
   </section>
 )
+
+// The authenticated shell. Consumes the user/theme contexts (the first
+// consumers — the recipes screens follow the same hooks) and renders the
+// toast host once for the whole app.
+const Shell = (props: {
+  readonly path: string
+  readonly route: Route | null
+  readonly shellError: string | null
+  readonly meError: string | null
+  readonly onLogout: () => void
+}) => {
+  const user = useUser()
+  const { theme, toggleTheme } = useTheme()
+  const navLink = (to: string, label: string) => (
+    <a
+      href={to}
+      aria-current={props.path === to ? 'page' : undefined}
+      onClick={(event) => {
+        event.preventDefault()
+        navigate(to)
+      }}
+    >
+      {label}
+    </a>
+  )
+
+  return (
+    <div className="shell">
+      <header className="shell-header">
+        <nav aria-label="Main" className="shell-nav">
+          {navLink('/recipes', 'Recipes')}
+          {navLink('/meal-plans', 'Meal plans')}
+          {navLink('/shopping-list', 'Shopping list')}
+        </nav>
+        <div className="shell-actions">
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={`Switch to the ${nextTheme(theme)} theme`}
+          >
+            {theme === 'light' ? 'Dark' : 'Light'} theme
+          </button>
+          <button type="button" onClick={props.onLogout}>
+            Log out
+          </button>
+        </div>
+      </header>
+      {props.shellError !== null && <p role="alert">{props.shellError}</p>}
+      {props.meError !== null && (
+        <p role="status">Couldn’t refresh — showing last-known data.</p>
+      )}
+      <main>
+        {props.route === null ? (
+          <NotFound path={props.path} />
+        ) : (
+          <Outlet route={props.route} />
+        )}
+      </main>
+      <footer className="shell-footer">
+        <p>Signed in as {user?.email}</p>
+      </footer>
+      <ToastHost />
+    </div>
+  )
+}
 
 export const App = () => {
   const me = useCollection('me')
@@ -172,61 +263,20 @@ export const App = () => {
 
   const user = me.data
   if (user !== null) {
-    const route = matchRoute(path)
-    const navLink = (to: string, label: string) => (
-      <a
-        href={to}
-        aria-current={path === to ? 'page' : undefined}
-        onClick={(event) => {
-          event.preventDefault()
-          navigate(to)
-        }}
-      >
-        {label}
-      </a>
-    )
-
     return (
-      <div className="shell">
-        <header className="shell-header">
-          <nav aria-label="Main" className="shell-nav">
-            {navLink('/recipes', 'Recipes')}
-            {navLink('/meal-plans', 'Meal plans')}
-            {navLink('/shopping-list', 'Shopping list')}
-          </nav>
-          <div className="shell-actions">
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label={`Switch to the ${nextTheme(theme)} theme`}
-            >
-              {theme === 'light' ? 'Dark' : 'Light'} theme
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                void logout()
-              }}
-            >
-              Log out
-            </button>
-          </div>
-        </header>
-        {shellError !== null && <p role="alert">{shellError}</p>}
-        {me.error !== null && (
-          <p role="status">Couldn’t refresh — showing last-known data.</p>
-        )}
-        <main>
-          {route === null ? (
-            <NotFound path={path} />
-          ) : (
-            <RouteScreen route={route} />
-          )}
-        </main>
-        <footer className="shell-footer">
-          <p>Signed in as {user.email}</p>
-        </footer>
-      </div>
+      <UserContext.Provider value={user}>
+        <ThemeContext.Provider value={{ theme, toggleTheme }}>
+          <Shell
+            path={path}
+            route={matchRoute(path)}
+            shellError={shellError}
+            meError={me.error}
+            onLogout={() => {
+              void logout()
+            }}
+          />
+        </ThemeContext.Provider>
+      </UserContext.Provider>
     )
   }
   if (me.status === 'error') {
@@ -251,6 +301,9 @@ export const App = () => {
   return (
     <Login
       onLoggedIn={() => {
+        // A failed-logout banner must not resurrect after re-login
+        // (ledgered review minor, fixed here while app.tsx is touched).
+        setShellError(null)
         void refreshMe()
       }}
     />
