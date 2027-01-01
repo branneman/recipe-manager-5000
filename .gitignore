@@ -20,3 +20,11 @@
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+
+# local environment / secrets
+/.env
+/.env.*
+!/.env.example
+
+# isolated development worktrees
+/.worktrees/
