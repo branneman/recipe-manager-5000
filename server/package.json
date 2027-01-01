@@ -1,0 +1,5 @@
+{
+  "name": "@rm5k/server",
+  "private": true,
+  "type": "module"
+}

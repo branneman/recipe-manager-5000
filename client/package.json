@@ -1,0 +1,9 @@
+{
+  "name": "@rm5k/client",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "react": "^19",
+    "react-dom": "^19"
+  }
+}

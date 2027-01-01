@@ -1,5 +1,8 @@
 # dependencies
 /node_modules
+/shared/node_modules
+/server/node_modules
+/client/node_modules
 /.pnp
 .pnp.js
 
@@ -9,8 +12,10 @@
 # production
 /build
 /dist
+/client/dist
 
 # misc
+/tmp
 .DS_Store
 .env.local
 .env.development.local
