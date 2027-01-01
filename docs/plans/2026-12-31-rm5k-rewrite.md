@@ -6,7 +6,7 @@
 
 **Architecture:** npm workspaces (`shared/` pure core imported by both server and client, `server/` zero-dep Node 24 TypeScript run directly, `client/` React bundled by esbuild), one Docker image serving static files + JSON API + SSE, deployed by the host's deployer after CI signs the image keyless. The private infra repo owns everything host-side; this repo owns the image and the behavior inside it (one-way arrow).
 
-**Tech Stack:** Node >=24.22.1 (TypeScript type-stripping, erasable syntax only), `node:http`/`node:sqlite`/`node:crypto`/`node:zlib`/`node:test`, React 19 + react-dom (only client runtime deps), esbuild, Kotlin stdlib only (no AndroidX), GitHub Actions + cosign keyless, front door (host-owned).
+**Tech Stack:** Node 24.22.1 (exact pin; TypeScript type-stripping, erasable syntax only), `node:http`/`node:sqlite`/`node:crypto`/`node:zlib`/`node:test`, React 19 + react-dom (only client runtime deps), esbuild, Kotlin stdlib only (no AndroidX), GitHub Actions + cosign keyless, front door (host-owned).
 
 **Spec:** `docs/specs/2026-12-31-rm5k-rewrite.md` — read it first; this plan argues from it. Markers **[owner]** / **[call]** in the spec are decisions already made; do not reopen them without the owner.
 
@@ -16,7 +16,7 @@
 
 Every task implicitly includes these (copied from the spec):
 
-- Node pinned at exactly `24.22.1` via package.json `engines` (CI reads it with `node-version-file`); `.nvmrc` matches; Dockerfile base image pinned by digest. Exact pin, not a range — controller ruling 2026-12-31 (Task 0.4): a floating `>=24.22.1` resolved to Node 26 in CI and broke the legacy `node-pty` native build; dev, CI and prod run the identical Node.
+- Node pinned at exactly `24.22.1` via package.json `engines` (CI reads it with `node-version-file`); `.nvmrc` matches; Dockerfile base image pinned by digest. Exact pin, not a range — controller ruling 2027-01-01 (Task 0.4): a floating `>=24.22.1` resolved to Node 26 in CI and broke the legacy `node-pty` native build; dev, CI and prod run the identical Node.
 - TypeScript run directly by Node: erasable syntax only (no `enum`, `namespace`, parameter properties); relative imports carry the `.ts` extension (`.tsx` in client); type-only imports use `import type`; `tsc --noEmit` passes for root and client tsconfigs.
 - Server workspaces (`shared`, `server`): **zero third-party runtime dependencies**, test-enforced. Client runtime allowlist: `react`, `react-dom` only, test-enforced. APK: Kotlin stdlib only; every Gradle artifact pinned in `android/gradle/verification-metadata.xml`.
 - No credential, key or vault material is ever committed (repo is public). The hostname may be committed (public DNS, owner 2026-12-31), but code stays host-agnostic: origin from env, requests validated against the received `Host` header.
@@ -60,7 +60,7 @@ The five input classes most likely to bite, each pinned to the task that owns th
 - [ ] **Step 2: Write `tsconfig.json`** — `strict`, `noEmit`, `module: "nodenext"`, `allowImportingTsExtensions`, `erasableSyntaxOnly`, `verbatimModuleSyntax`; exclude `client/`. Write `client/tsconfig.json` — DOM + Node types, `module: "esnext"`, `moduleResolution: "bundler"`, includes `client/`.
 - [ ] **Step 3: Write the three workspace `package.json` files** — each `"name": "@rm5k/<dir>"`, `"type": "module"`, `"private": true`; `client/package.json` carries `dependencies: { "react": "^19", "react-dom": "^19" }` (exact versions pinned by the lockfile).
 - [ ] **Step 4: Update `.nvmrc`** to `24.22.1`; extend `.gitignore` with `node_modules/`, `client/dist/`, `tmp/`, `.githooks` is committed (not ignored).
-- [ ] **Step 5: Verify** — Run: `nvm use && npm install` (or `npm ci` once a lockfile exists). Expected: installs clean, `node --version` ≥ 24.22.1.
+- [ ] **Step 5: Verify** — Run: `nvm use && npm install` (or `npm ci` once a lockfile exists). Expected: installs clean, `node --version` = 24.22.1.
 - [ ] **Step 6: Commit** — `git add package.json .nvmrc .gitignore tsconfig.json client/tsconfig.json shared/package.json server/package.json client/package.json package-lock.json && git commit -m "chore: Workspace scaffolding for the rewrite (phase 0)"`
 
 ### Task 0.2: Tooling and repository checks
