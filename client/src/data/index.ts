@@ -1,0 +1,193 @@
+import { ApiError, api } from '../api.ts'
+import type { ApiOptions } from '../api.ts'
+import {
+  createDebouncedRefetch,
+  shouldRefetch,
+  subscribeToEvents,
+} from './events.ts'
+import { clearCached, getCached, putCached } from './idb.ts'
+import { COLLECTION_NAMES, COLLECTION_PATHS, createRegistry } from './store.ts'
+import type { CollectionDataMap, CollectionName, Me } from './store.ts'
+
+// The data layer's wiring edge (spec §8.3): the registry singleton, the
+// boot sequence (IDB cache → render immediately → revalidate → persist
+// back), the SSE revalidation wiring, and the one request wrapper every
+// client call goes through. The wrapper owns the global 401 interceptor
+// (spec §8.3, controller ruling): a 401 from ANY call — boot, theme PATCH,
+// any future screen mutation — drops all cached user data (stores +
+// IndexedDB) and rethrows; the shell, consuming the store, renders the
+// login screen. Pure decision logic lives in store.ts / events.ts and is
+// unit-tested; this module is the I/O edge, verified end to end in the
+// browser.
+
+export const registry = createRegistry()
+
+const messageOf = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error)
+
+// A 401 invalidates everything in flight as well: a response issued before
+// the clear must not resurrect dropped data when it lands (e2e finding — an
+// in-flight boot revalidate landed on top of a cleared store and flipped
+// the login screen back to the app). Every async edge captures the epoch
+// when it starts and discards its result if the epoch moved.
+let epoch = 0
+
+/** 401 / logout: drop every store and the IndexedDB cache. */
+export const clearAllData = async (): Promise<void> => {
+  epoch += 1
+  registry.clearAll()
+  debouncedRefetch.cancelAll()
+  await clearCached()
+}
+
+/**
+ * The one wrapper every client call goes through. A 401 from any call runs
+ * clearAllData() (stores + IndexedDB cache) and rethrows — the shell
+ * renders the login screen off the cleared store. Everything else rethrows
+ * untouched.
+ */
+export const request = async <T>(
+  path: string,
+  options: ApiOptions = {},
+): Promise<T | null> => {
+  try {
+    return await api<T>(path, options)
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) {
+      await clearAllData()
+    }
+    throw error
+  }
+}
+
+/**
+ * Fetch fresh data for a collection, swap it into the store and persist it
+ * to the IDB cache. A 401 was already handled by the request wrapper (the
+ * store is cleared — nothing more to apply); any other failure goes through
+ * applyError: last-known data stays renderable and flagged stale, a
+ * dataless collection becomes 'error'.
+ */
+export const revalidate = async <N extends CollectionName>(
+  name: N,
+): Promise<void> => {
+  const startedEpoch = epoch
+  try {
+    const fresh = await request<CollectionDataMap[N]>(COLLECTION_PATHS[name])
+    // A 401 meanwhile cleared the stores (epoch moved) — drop the response.
+    if (startedEpoch !== epoch) return
+    if (fresh === null) {
+      throw new Error(`GET ${COLLECTION_PATHS[name]} answered 204 with no body`)
+    }
+    registry.applySnapshot(name, fresh)
+    await putCached(name, fresh)
+  } catch (error) {
+    // Covers the 401 case too: the request wrapper already cleared (epoch
+    // moved), so there is nothing left to apply an error to.
+    if (startedEpoch !== epoch) return
+    registry.applyError(name, messageOf(error))
+  }
+}
+
+/** Revalidates every collection that has been loaded. */
+export const revalidateAll = async (): Promise<void> => {
+  await Promise.all(
+    COLLECTION_NAMES.filter((name) => shouldRefetch(registry.get(name))).map(
+      (name) => revalidate(name),
+    ),
+  )
+}
+
+const inFlight = new Map<CollectionName, Promise<void>>()
+
+const boot = async <N extends CollectionName>(name: N): Promise<void> => {
+  const startedEpoch = epoch
+  // Render the cached snapshot immediately, flagged stale — it is
+  // last-known until the revalidate below lands (spec §8.3 boot sequence).
+  const cached = await getCached<CollectionDataMap[N]>(name)
+  if (startedEpoch !== epoch) return
+  if (cached !== null) {
+    registry.applySnapshot(name, cached)
+    registry.markStale(name)
+  }
+  await revalidate(name)
+}
+
+/**
+ * The boot sequence for one collection: IDB cache → render → fetch fresh →
+ * swap in → persist back. Idempotent — concurrent calls share one
+ * in-flight run, and a collection that already has data or an error is left
+ * alone (use revalidate() to force a refresh, e.g. the Retry button).
+ */
+export const ensureLoaded = <N extends CollectionName>(
+  name: N,
+): Promise<void> => {
+  const existing = inFlight.get(name)
+  if (existing !== undefined) return existing
+  if (registry.get(name).status !== 'idle') return Promise.resolve()
+  const run = boot(name).finally(() => {
+    inFlight.delete(name)
+  })
+  inFlight.set(name, run)
+  return run
+}
+
+const debouncedRefetch = createDebouncedRefetch((name) => {
+  void revalidate(name)
+})
+
+let stopEvents: (() => void) | null = null
+
+/**
+ * Turns the SSE subscription on and off with the auth state — the stream
+ * needs a session, so it runs only while 'me' is ready. On an event the
+ * collection is marked stale and refetched debounced (~300 ms); on
+ * visible/online the stream reopens and a full revalidate heals anything
+ * missed while it was closed.
+ */
+export const setEventsActive = (active: boolean): void => {
+  if (active) {
+    if (stopEvents !== null) return
+    stopEvents = subscribeToEvents({
+      onEvent: (event) => {
+        if (!shouldRefetch(registry.get(event.collection))) return
+        registry.markStale(event.collection)
+        debouncedRefetch.schedule(event.collection)
+      },
+      onRevalidate: () => {
+        void revalidateAll()
+      },
+    })
+    return
+  }
+  stopEvents?.()
+  stopEvents = null
+  debouncedRefetch.cancelAll()
+}
+
+/** Refreshes 'me' — the onLoggedIn path and the boot Retry button. */
+export const refreshMe = (): Promise<void> => revalidate('me')
+
+/**
+ * PATCH /api/me (the theme toggle): applies the response to the store and
+ * the cache. Failures — including a 401, which the request wrapper has
+ * already turned into a cleared store — rethrow for the caller to roll back.
+ */
+export const patchMe = async (body: {
+  readonly themeMode: string
+}): Promise<Me | null> => {
+  const startedEpoch = epoch
+  const updated = await request<Me>('/api/me', { method: 'PATCH', body })
+  // A 401 meanwhile cleared the stores — do not resurrect them.
+  if (startedEpoch !== epoch) return updated
+  if (updated !== null) {
+    registry.applySnapshot('me', updated)
+    await putCached('me', updated)
+  }
+  return updated
+}
+
+/** POST /api/auth/logout, then drop all cached user data (stores + IDB). */
+export const logout = async (): Promise<void> => {
+  await request('/api/auth/logout', { method: 'POST' })
+  await clearAllData()
+}

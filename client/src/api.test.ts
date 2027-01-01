@@ -46,6 +46,12 @@ const ROUTES: Record<string, { status: number; body: string }> = {
     code: 'upgrade_required',
     message: 'Client API major 0 is below the server major 1',
   }),
+  // A proxy 502 page / crash output: NOT the JSON envelope.
+  '/bad-gateway': {
+    status: 502,
+    body: '<html><body>Bad Gateway</body></html>',
+  },
+  '/ok-html': { status: 200, body: 'this is not json' },
 }
 
 let server: http.Server
@@ -193,5 +199,33 @@ describe('api()', () => {
     assert.ok(error instanceof ApiError)
     assert.equal(error.status, 426)
     assert.equal(error.code, 'upgrade_required')
+  })
+
+  it('throws a typed ApiError carrying the status when a non-2xx body is not JSON', async () => {
+    // A proxy 502 page or crash output must not surface as a bare
+    // SyntaxError from JSON.parse — the caller needs the status (review fix).
+    const error = await api(`${base}/bad-gateway`).then(
+      () => null,
+      (caught: unknown) => caught,
+    )
+    assert.ok(
+      error instanceof ApiError,
+      `expected ApiError, got ${String(error)}`,
+    )
+    assert.equal(error.status, 502)
+    assert.equal(error.code, 'http_502')
+    assert.equal(error.message, 'HTTP 502')
+  })
+
+  it('throws loudly when a 2xx body is not JSON', async () => {
+    // A 2xx with a non-JSON body is a contract violation — fail loudly, but
+    // with a readable Error, not a bare SyntaxError.
+    const error = await api(`${base}/ok-html`).then(
+      () => null,
+      (caught: unknown) => caught,
+    )
+    assert.ok(error instanceof Error)
+    assert.ok(!(error instanceof ApiError))
+    assert.match(error.message, /JSON/)
   })
 })

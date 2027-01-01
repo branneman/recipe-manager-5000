@@ -1,13 +1,17 @@
-import { ApiError, api } from './api.ts'
+import { ApiError } from './api.ts'
+import { request } from './data/index.ts'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 
 // The login screen (spec §8.6): real <label>s and autocomplete="username" /
 // "current-password" so Proton Pass fills it in browsers and in the WebView.
-// Submit → POST /api/auth/login; a 401 shows "Invalid credentials", a 204
-// enters the app via onLoggedIn. The email is trimmed + lowercased before
-// sending (owner decision 2027-01-01: case-insensitive login); the password
-// is sent exactly as typed — its spaces are significant.
+// Submit → POST /api/auth/login through the data layer's request wrapper
+// (a 401 lands in the same global path as every other call — the store is
+// already clear on this screen, so clearAll is a no-op here); a 401 shows
+// "Invalid credentials", a 204 enters the app via onLoggedIn. The email is
+// trimmed + lowercased before sending (owner decision 2027-01-01:
+// case-insensitive login); the password is sent exactly as typed — its
+// spaces are significant.
 
 export const Login = ({ onLoggedIn }: { readonly onLoggedIn: () => void }) => {
   const [email, setEmail] = useState('')
@@ -20,7 +24,7 @@ export const Login = ({ onLoggedIn }: { readonly onLoggedIn: () => void }) => {
     setBusy(true)
     setError(null)
     try {
-      await api('/api/auth/login', {
+      await request('/api/auth/login', {
         method: 'POST',
         body: { email: email.trim().toLowerCase(), password },
       })

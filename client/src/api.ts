@@ -101,7 +101,23 @@ export const api = async <T>(
   const response = await fetch(path, { method, headers, body })
   if (response.status === 204) return null
   const text = await response.text()
-  const payload: unknown = text === '' ? null : JSON.parse(text)
+  // Parse defensively: a non-JSON error body (a proxy 502 page, crash
+  // output) must still throw a typed ApiError carrying the status, never a
+  // bare SyntaxError (review fix). A non-JSON 2xx body is a contract
+  // violation and throws loudly.
+  let payload: unknown = null
+  if (text !== '') {
+    try {
+      payload = JSON.parse(text) as unknown
+    } catch {
+      if (response.ok) {
+        throw new Error(
+          `Expected a JSON body from ${method} ${path} (HTTP ${response.status}) but the response was not valid JSON`,
+        )
+      }
+      payload = null
+    }
+  }
   if (!response.ok) throw toApiError(response.status, payload)
   return payload as T | null
 }
