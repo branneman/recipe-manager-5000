@@ -41,7 +41,9 @@ const loginProblems = (input: unknown): FieldError[] => {
     ['password', PASSWORD_MAX],
   ] as const) {
     const value = input[field]
-    if (typeof value !== 'string' || value === '') {
+    // Phase-2 trim policy: presence means non-empty AFTER trimming — a
+    // whitespace-only email or password is a 400, not a 401.
+    if (typeof value !== 'string' || value.trim() === '') {
       errors.push({ field, message: 'must be a non-empty string' })
     } else if (value.length > max) {
       errors.push({ field, message: `must be at most ${max} characters` })

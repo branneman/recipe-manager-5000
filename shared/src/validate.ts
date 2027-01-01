@@ -9,7 +9,11 @@ import { isCalendarDate } from './dates.ts'
 // - TYPES, REQUIRED fields and LIMITS only. Cleaning (trimming/deduping
 //   tags, dropping empties) is normalise.ts's job (Task 0.3), so untrimmed
 //   or empty tag strings are NOT errors here; wrong-typed input (tags not
-//   an array, tags containing non-strings) IS.
+//   an array, tags containing non-strings) IS. One exception, the phase-2
+//   trim policy (plan-author call, flagged for owner review): a REQUIRED
+//   string that is empty after trimming IS an error — recipe name, shopping
+//   text, meal-plan name, meal-value text/recipeId, line id/text. The
+//   client trims form input before sending.
 // - Fields absent from the input (undefined) are skipped, except required
 //   ones — so the same validator serves POST {name} and the full PUT
 //   edit-form replace. JSON cannot carry undefined, so this only matters
@@ -102,7 +106,12 @@ const checkString = (
     errors.push({ field, message: 'must be a string' })
     return
   }
-  if (rule.required && value.length === 0) {
+  if (rule.required && value.trim().length === 0) {
+    // Phase-2 trim policy (plan-author call, flagged for owner review): a
+    // required string that is empty AFTER TRIMMING is an error, not just a
+    // literally empty one — '   ' is as useless as ''. Optional strings
+    // (tags) are deliberately not trim-checked; cleaning them is
+    // normalise.ts's job.
     errors.push({ field, message: 'must not be empty' })
     return
   }

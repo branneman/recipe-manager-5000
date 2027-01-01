@@ -361,6 +361,17 @@ describe('tier-2 server: auth, sessions and /api/me', () => {
     assert.equal(json<{ email: string }>(me).email, EMAIL)
   })
 
+  it('rejects a login email or password that is empty after trimming (phase-2 trim policy)', async () => {
+    for (const body of [
+      { email: '   ', password: PASSWORD },
+      { email: EMAIL, password: '  ' },
+    ]) {
+      const res = await api(server, 'POST', '/api/auth/login', { body })
+      assert.equal(res.status, 400, JSON.stringify(body))
+      assert.equal(json<ErrorBody>(res).error.code, 'validation')
+    }
+  })
+
   it('persists themeMode through PATCH /api/me and validates it', async () => {
     const { cookie } = await login(server, EMAIL, PASSWORD)
     const patched = await api(server, 'PATCH', '/api/me', {

@@ -62,6 +62,27 @@ describe('validateRecipe()', () => {
     assert.deepStrictEqual(fields(validateRecipe({ name: '' })), ['name'])
   })
 
+  it('rejects a name that is empty after trimming (phase-2 trim policy)', () => {
+    assert.deepStrictEqual(fields(validateRecipe({ name: '   ' })), ['name'])
+    assert.deepStrictEqual(fields(validateRecipe({ name: ' \t\n ' })), ['name'])
+  })
+
+  it('accepts an untrimmed but non-empty name (cleaning is normalise.ts’s job)', () => {
+    assert.deepStrictEqual(validateRecipe({ name: '  Pancakes  ' }), [])
+  })
+
+  it('rejects a line text that is empty after trimming (phase-2 trim policy)', () => {
+    assert.deepStrictEqual(
+      fields(
+        validateRecipe({
+          name: 'Pancakes',
+          ingredients: [{ id: 'a1', text: '  ', enabled: true }],
+        }),
+      ),
+      ['ingredients[0].text'],
+    )
+  })
+
   it('rejects an over-long name (> 200 chars)', () => {
     const errors = validateRecipe({ name: longString(201) })
     assert.deepStrictEqual(fields(errors), ['name'])
@@ -277,6 +298,10 @@ describe('validateMealPlan()', () => {
     )
   })
 
+  it('rejects a name that is empty after trimming (phase-2 trim policy)', () => {
+    assert.deepStrictEqual(fields(validateMealPlan({ name: ' ' })), ['name'])
+  })
+
   it('accepts days with valid meal values when present', () => {
     const errors = validateMealPlan({
       name: 'Week 1',
@@ -384,6 +409,13 @@ describe('validateMealPlan() partial mode (PATCH {name?, startDate?})', () => {
     )
   })
 
+  it('rejects a name that is empty after trimming (phase-2 trim policy)', () => {
+    assert.deepStrictEqual(
+      fields(validateMealPlan({ name: '  ' }, { partial: true })),
+      ['name'],
+    )
+  })
+
   it('rejects a bad-shaped startDate', () => {
     assert.deepStrictEqual(
       fields(validateMealPlan({ startDate: '29-03-2026' }, { partial: true })),
@@ -446,6 +478,12 @@ describe('validateShoppingItem()', () => {
     assert.deepStrictEqual(fields(validateShoppingItem({ text: '' })), ['text'])
   })
 
+  it('rejects text that is empty after trimming (phase-2 trim policy)', () => {
+    assert.deepStrictEqual(fields(validateShoppingItem({ text: '   ' })), [
+      'text',
+    ])
+  })
+
   it('rejects missing text', () => {
     assert.deepStrictEqual(fields(validateShoppingItem({})), ['text'])
   })
@@ -498,6 +536,12 @@ describe('validateMealValue()', () => {
 
   it('rejects an empty text', () => {
     assert.deepStrictEqual(fields(validateMealValue({ text: '' })), [
+      'value.text',
+    ])
+  })
+
+  it('rejects a text that is empty after trimming (phase-2 trim policy)', () => {
+    assert.deepStrictEqual(fields(validateMealValue({ text: ' ' })), [
       'value.text',
     ])
   })
