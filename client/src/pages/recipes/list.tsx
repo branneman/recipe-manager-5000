@@ -213,21 +213,23 @@ export const RecipeList = () => {
         <thead>
           <tr>
             <th className="select">
-              <input
-                type="checkbox"
-                aria-label="Select all"
-                checked={
-                  visible.length > 0 &&
-                  visible.every((recipe) => selected.includes(recipe.id))
-                }
-                onChange={(event) =>
-                  patch({
-                    selected: event.target.checked
-                      ? visible.map((recipe) => recipe.id)
-                      : [],
-                  })
-                }
-              />
+              <label className="checkbox">
+                <input
+                  type="checkbox"
+                  aria-label="Select all"
+                  checked={
+                    visible.length > 0 &&
+                    visible.every((recipe) => selected.includes(recipe.id))
+                  }
+                  onChange={(event) =>
+                    patch({
+                      selected: event.target.checked
+                        ? visible.map((recipe) => recipe.id)
+                        : [],
+                    })
+                  }
+                />
+              </label>
             </th>
             <th>Name</th>
             <th>Time</th>
@@ -237,12 +239,14 @@ export const RecipeList = () => {
           {visible.map((recipe) => (
             <tr key={recipe.id}>
               <td className="select">
-                <input
-                  type="checkbox"
-                  aria-label={`Select ${recipe.name}`}
-                  checked={selected.includes(recipe.id)}
-                  onChange={() => toggleSelected(recipe.id)}
-                />
+                <label className="checkbox">
+                  <input
+                    type="checkbox"
+                    aria-label={`Select ${recipe.name}`}
+                    checked={selected.includes(recipe.id)}
+                    onChange={() => toggleSelected(recipe.id)}
+                  />
+                </label>
               </td>
               <td>
                 <Link to={`/recipe/${recipe.id}`}>

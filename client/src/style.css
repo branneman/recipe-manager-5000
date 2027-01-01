@@ -166,7 +166,6 @@ button:disabled {
 .chip {
   font: inherit;
   font-size: 0.85rem;
-  min-height: 0;
   padding: 0.25rem 0.75rem;
   border: 1px solid currentcolor;
   border-radius: 999px;
@@ -174,6 +173,9 @@ button:disabled {
   color: inherit;
 }
 
+/* Interactive chips keep the global button floor (min-height: 44px,
+   spec §8.6 touch targets) — no min-height override here; the non-
+   interactive span chips in the view screen stay compact. */
 button.chip {
   cursor: pointer;
 }
@@ -198,7 +200,28 @@ table.recipes td {
 }
 
 table.recipes .select {
-  width: 2.5rem;
+  width: 3rem;
+}
+
+/* The selection checkboxes: the visual input stays default-sized, the
+   wrapping label provides the >= 44 px touch area (spec §8.6). */
+.checkbox {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+/* Links used as buttons (toolbars) and the recipe-name links (the list's
+   primary navigation) get the same >= 44 px touch floor. Prose links
+   inside notes/source stay inline (the inline-in-text exception). */
+.toolbar a,
+table.recipes a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
 }
 
 .hint {
@@ -214,9 +237,10 @@ table.recipes .select {
   margin-bottom: 0.25rem;
 }
 
+/* No min-height override: line toggle buttons keep the global 44 px
+   floor (spec §8.6 touch targets). */
 .line {
   font: inherit;
-  min-height: 0;
   padding: 0.25rem 0;
   border: none;
   background: transparent;
