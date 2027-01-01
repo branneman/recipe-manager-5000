@@ -96,6 +96,12 @@ export const createSession = (
   return token
 }
 
+// Deletes the session row for a token (logout, Task 1.5). Unknown tokens are
+// a no-op: logging out twice is not an error.
+export const deleteSession = (db: DatabaseSync, token: string): void => {
+  db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(tokenHash(token))
+}
+
 type SessionUserRow = UserRow & {
   last_seen_at: string
   expires_at: string

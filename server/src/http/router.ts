@@ -4,9 +4,9 @@ import {
   methodNotAllowedReply,
   notFoundReply,
 } from './errors.ts'
-import { NO_STORE, SECURITY_HEADERS } from './headers.ts'
 import { jsonReply } from './reply.ts'
 import type { Reply } from './reply.ts'
+import { sendReply } from './send.ts'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 
 export type RouteParams = Readonly<Record<string, string>>
@@ -66,16 +66,24 @@ const matchRoute = (
 
 // The API router. Routes answer with a Reply; the router matches, answers
 // 404/405 itself, turns an ApiError into the spec's error shape, and writes
-// the reply with the frozen security headers merged last so no route can
-// loosen them. Interpretation calls, flagged for review:
+// the reply through the shared send path (http/send.ts) with the frozen
+// security headers merged last so no route can loosen them. Interpretation
+// calls, flagged for review:
 // - 404 when no pattern matches the path at all; 405 with an Allow header
 //   when the path matches but the method does not.
 // - Cache-Control: no-store is added on /api/* paths only (spec §7.3);
 //   /version and /health set their own caching in Task 1.5 if they want it.
 // - An unexpected throw is answered with a generic 500 and then re-thrown, so
 //   the wiring in Task 1.5 logs it with its stack (fail loudly).
+// - extraHeaders (Task 1.5): server-level headers such as X-RM5K-API, merged
+//   under the frozen security headers on every response this router writes.
 export class Router {
   private readonly routes: Route[] = []
+  private readonly extraHeaders: Readonly<Record<string, string>>
+
+  constructor(extraHeaders: Readonly<Record<string, string>> = {}) {
+    this.extraHeaders = extraHeaders
+  }
 
   add(method: string, pattern: string, handler: RouteHandler): void {
     if (method === '') throw new TypeError('a route needs a method')
@@ -109,7 +117,7 @@ export class Router {
   async handle(
     request: IncomingMessage,
     response: ServerResponse,
-  ): Promise<void> {
+  ): Promise<number> {
     const method = (request.method ?? '').toUpperCase()
     const path = (request.url ?? '').split('?', 1)[0] ?? ''
     const segments = splitPath(path)
@@ -140,33 +148,20 @@ export class Router {
           if (error instanceof ApiError) {
             reply = errorReply(error)
           } else {
-            this.send(
+            await sendReply(
+              request,
               response,
               path,
               jsonReply(500, {
                 error: { code: 'internal', message: 'Internal server error' },
               }),
+              this.extraHeaders,
             )
             throw error
           }
         }
       }
     }
-    this.send(response, path, reply)
-  }
-
-  private send(response: ServerResponse, path: string, reply: Reply): void {
-    const isApi = path === '/api' || path.startsWith('/api/')
-    const headers: Record<string, string> = {
-      ...reply.headers,
-      ...(isApi ? NO_STORE : {}),
-      ...SECURITY_HEADERS,
-    }
-    if (reply.status === 204) {
-      response.writeHead(reply.status, headers).end()
-      return
-    }
-    headers['Content-Length'] = String(Buffer.byteLength(reply.body))
-    response.writeHead(reply.status, headers).end(reply.body)
+    return sendReply(request, response, path, reply, this.extraHeaders)
   }
 }

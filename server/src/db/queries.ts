@@ -233,3 +233,60 @@ export function listShoppingItems(db: DatabaseSync): ShoppingItem[] {
     .all() as ShoppingItemRow[]
   return rows.map(shoppingItemFromRow)
 }
+
+// Updates and deletes (Task 1.5, the API writes). Callers check existence
+// first (getX ?? 404), so a row that vanished mid-write is a no-op here, not
+// a silent success: the mutation still commits and bumps rev, and the next
+// read shows the truth.
+
+export function updateRecipe(db: DatabaseSync, recipe: Recipe): void {
+  const row = recipeToRow(recipe)
+  db.prepare(
+    `UPDATE recipes SET
+       name = ?, persons = ?, time_minutes = ?, tags = ?, notes = ?, source = ?,
+       ingredients = ?, steps = ?, rev = ?, updated_at = ?
+     WHERE id = ?`,
+  ).run(
+    row.name,
+    row.persons,
+    row.time_minutes,
+    row.tags,
+    row.notes,
+    row.source,
+    row.ingredients,
+    row.steps,
+    row.rev,
+    row.updated_at,
+    row.id,
+  )
+}
+
+export function deleteRecipe(db: DatabaseSync, id: string): void {
+  db.prepare('DELETE FROM recipes WHERE id = ?').run(id)
+}
+
+export function updateMealPlan(db: DatabaseSync, mealPlan: MealPlan): void {
+  const row = mealPlanToRow(mealPlan)
+  db.prepare(
+    `UPDATE meal_plans SET
+       name = ?, start_date = ?, days = ?, rev = ?, updated_at = ?
+     WHERE id = ?`,
+  ).run(row.name, row.start_date, row.days, row.rev, row.updated_at, row.id)
+}
+
+export function deleteMealPlan(db: DatabaseSync, id: string): void {
+  db.prepare('DELETE FROM meal_plans WHERE id = ?').run(id)
+}
+
+export function updateShoppingItem(db: DatabaseSync, item: ShoppingItem): void {
+  const row = shoppingItemToRow(item)
+  db.prepare(
+    `UPDATE shopping_items SET
+       text = ?, position = ?, updated_at = ?
+     WHERE id = ?`,
+  ).run(row.text, row.position, row.updated_at, row.id)
+}
+
+export function deleteShoppingItem(db: DatabaseSync, id: string): void {
+  db.prepare('DELETE FROM shopping_items WHERE id = ?').run(id)
+}
