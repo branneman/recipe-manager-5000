@@ -189,6 +189,37 @@ describe('sessionUser', () => {
     db.close()
   })
 
+  it('throws when expires_at is corrupt (fail loudly, never fail open)', () => {
+    // Final-review finding C1: Date.parse yields NaN for an unparseable
+    // expires_at, and nowMs >= NaN is false — the old code treated the
+    // session as valid FOREVER. A corrupt row is out-of-band tampering, not
+    // attacker input: throw (like users.ts userFromRow), and let the router
+    // turn the throw into a logged generic 500 (fail closed).
+    const db = freshDb()
+    insertUserRow(db, 'u1', 'anna@example.com')
+    const token = createSession(db, 'u1', T0)
+    db.prepare('UPDATE sessions SET expires_at = ? WHERE token_hash = ?').run(
+      'not-a-date',
+      sha256(token),
+    )
+    assert.throws(() => sessionUser(db, token, plus(T0, 1000)), /expires_at/)
+    db.close()
+  })
+
+  it('throws when last_seen_at is corrupt (the refresh check must not go NaN either)', () => {
+    // Same class of corruption on the refresh path: nowMs - NaN > x is
+    // false, so the old code never refreshed and never complained.
+    const db = freshDb()
+    insertUserRow(db, 'u1', 'anna@example.com')
+    const token = createSession(db, 'u1', T0)
+    db.prepare('UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?').run(
+      'garbage',
+      sha256(token),
+    )
+    assert.throws(() => sessionUser(db, token, plus(T0, 1000)), /last_seen_at/)
+    db.close()
+  })
+
   it('returns null when the user is gone (ON DELETE CASCADE removes the session)', () => {
     const db = freshDb()
     insertUserRow(db, 'u1', 'anna@example.com')

@@ -128,8 +128,27 @@ export const sessionUser = (
     .get(tokenHash(token)) as SessionUserRow | undefined
   if (row === undefined) return null
   const nowMs = now.getTime()
-  if (nowMs >= Date.parse(row.expires_at)) return null
-  if (nowMs - Date.parse(row.last_seen_at) > REFRESH_AFTER_MS) {
+  // Both dates are parsed ONCE, up front, and a NaN on either THROWS
+  // (final-review finding C1). The old inline Date.parse calls failed OPEN:
+  // nowMs >= NaN and nowMs - NaN > x are both false, so a corrupt expires_at
+  // made the session valid forever and a corrupt last_seen_at disabled the
+  // refresh silently. A corrupt row is out-of-band tampering, not attacker
+  // input — fail loudly like users.ts userFromRow; the router turns the
+  // throw into a logged generic 500, which is fail closed.
+  const expiresMs = Date.parse(row.expires_at)
+  if (Number.isNaN(expiresMs)) {
+    throw new Error(
+      `session of user ${row.id}: expires_at ${JSON.stringify(row.expires_at)} is not a parseable date`,
+    )
+  }
+  const lastSeenMs = Date.parse(row.last_seen_at)
+  if (Number.isNaN(lastSeenMs)) {
+    throw new Error(
+      `session of user ${row.id}: last_seen_at ${JSON.stringify(row.last_seen_at)} is not a parseable date`,
+    )
+  }
+  if (nowMs >= expiresMs) return null
+  if (nowMs - lastSeenMs > REFRESH_AFTER_MS) {
     db.prepare(
       'UPDATE sessions SET last_seen_at = ?, expires_at = ? WHERE token_hash = ?',
     ).run(
