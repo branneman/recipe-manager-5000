@@ -104,9 +104,13 @@ describe('verifyPassword', () => {
     assert.equal(await verifyPassword('correct horse battery', text), true)
     assert.equal(await verifyPassword('correct horse batterz', text), false)
     // One character flipped in the stored key: tampering, not a wrong password.
+    // Flip the FIRST character: all 6 of its bits are significant, so the
+    // decoded key always changes. (The LAST base64 char of a 32-byte key
+    // carries only 4 significant bits — flipping it can leave the decoded
+    // key identical, which made this test flake ~1/16 of runs on CI.)
     const parts = text.split('$')
     const key = parts[5]
-    parts[5] = `${key.slice(0, -1)}${key.endsWith('A') ? 'B' : 'A'}`
+    parts[5] = `${key[0] === 'A' ? 'B' : 'A'}${key.slice(1)}`
     assert.equal(
       await verifyPassword('correct horse battery', parts.join('$')),
       false,
