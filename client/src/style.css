@@ -1,0 +1,32 @@
+/* Minimal pipeline proof for Task 2.2; the real styles arrive with the screens
+   (Task 2.3+). Brand background #f3eed9 and the system font stack, spec §8.6 —
+   no web fonts. The dark rules prove the boot script's data-theme works. */
+
+:root {
+  color-scheme: light dark;
+}
+
+body {
+  margin: 0;
+  background: #f3eed9;
+  color: #1f2933;
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    roboto,
+    'Helvetica Neue',
+    arial,
+    sans-serif;
+}
+
+[data-theme='dark'] body {
+  background: #1f2933;
+  color: #f3eed9;
+}
+
+#root {
+  max-width: 600px;
+  margin: 0 auto;
+  padding: 1rem;
+}

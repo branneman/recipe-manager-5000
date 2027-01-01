@@ -26,6 +26,7 @@
     "format": "git ls-files -z --cached --exclude-standard | xargs -0 prettier --write --ignore-unknown --no-error-on-unmatched-pattern",
     "format:check": "git ls-files -z --cached --exclude-standard | xargs -0 prettier --check --ignore-unknown --no-error-on-unmatched-pattern",
     "build:client": "node client/build.ts client/dist",
+    "dev:client": "node client/build.ts client/dist --watch",
     "prepare": "git config core.hooksPath .githooks"
   },
   "dependencies": {

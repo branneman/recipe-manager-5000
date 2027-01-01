@@ -4,6 +4,13 @@
   "type": "module",
   "exports": {
     "./types": "./src/types.ts",
-    "./validate": "./src/validate.ts"
+    "./validate": "./src/validate.ts",
+    "./sorting": "./src/sorting.ts",
+    "./string": "./src/string.ts",
+    "./tags": "./src/tags.ts",
+    "./shopping-order": "./src/shopping-order.ts",
+    "./dates": "./src/dates.ts",
+    "./linkify": "./src/linkify.ts",
+    "./normalise": "./src/normalise.ts"
   }
 }
