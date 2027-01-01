@@ -1,0 +1,63 @@
+// Date maths for meal-plan calendar dates (spec §8.3): dates are YYYY-MM-DD
+// strings; all arithmetic goes through UTC-midnight Date maths so DST cannot
+// cause off-by-one errors, and formatting goes through Intl.DateTimeFormat
+// pinned to UTC (a UTC-midnight instant formatted in a negative-offset zone
+// would otherwise show the previous day).
+
+const MS_PER_DAY = 86_400_000
+
+/** UTC-midnight timestamp for a YYYY-MM-DD calendar date. */
+const utcMidnight = (date: string): number => {
+  const [year, month, day] = date.split('-').map(Number)
+  return Date.UTC(year, month - 1, day)
+}
+
+/** YYYY-MM-DD string for a UTC-midnight timestamp. */
+const toDateString = (timestamp: number): string =>
+  new Date(timestamp).toISOString().slice(0, 10)
+
+/** Adds (or subtracts) days to a YYYY-MM-DD calendar date, DST-safe. */
+export const addDays = (date: string, days: number): string =>
+  toDateString(utcMidnight(date) + days * MS_PER_DAY)
+
+/**
+ * Minimal plan shape isCurrentPlan needs; the domain MealPlan (types.ts)
+ * satisfies it structurally. `today` is injected (house rule: the clock is
+ * injected, never read inside pure functions).
+ */
+export interface PlanDates {
+  startDate: string
+  days: readonly unknown[]
+}
+
+/**
+ * Current-plan detection, ported from legacy isCurrentMealPlan
+ * (src/util/sorting.js) at calendar-date granularity: a plan with no days is
+ * never current; otherwise today is current when it falls within
+ * start .. start + days. The legacy comparison is inclusive at both ends
+ * (`now >= from && now <= from.plus({ days })`), so the boundary day
+ * start + days is still current — preserved exactly, not "fixed".
+ */
+export const isCurrentPlan = (plan: PlanDates, today: string): boolean => {
+  const days = plan.days.length
+  if (days < 1) return false
+
+  const from = utcMidnight(plan.startDate)
+  const to = from + days * MS_PER_DAY
+  const t = utcMidnight(today)
+
+  return from <= t && t <= to
+}
+
+/**
+ * Formats a YYYY-MM-DD calendar date for display, porting the legacy luxon
+ * shape 'ccc dd LLL' (weekday, day, month — e.g. "Sun 29 Mar" in en-GB).
+ * timeZone: 'UTC' is mandatory (see module header).
+ */
+export const formatDate = (date: string, locale: string): string =>
+  new Intl.DateTimeFormat(locale, {
+    weekday: 'short',
+    day: '2-digit',
+    month: 'short',
+    timeZone: 'UTC',
+  }).format(new Date(utcMidnight(date)))
