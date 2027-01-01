@@ -1,0 +1,7 @@
+# Legacy CRA app — removed in phase 2, when this file goes away with it.
+/src/
+/index.html
+/public/
+/build/
+/dist/
+/cra.md
