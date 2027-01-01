@@ -1,4 +1,11 @@
-import { addDays, formatDate, isCalendarDate, isCurrentPlan } from './dates.ts'
+import {
+  addDays,
+  dayIndex,
+  formatDate,
+  isCalendarDate,
+  isCurrentPlan,
+  todayLocal,
+} from './dates.ts'
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
@@ -210,6 +217,116 @@ describe('impossible calendar dates (final-review finding C2)', () => {
     assert.strictEqual(isCurrentPlan(plan, '2028-03-01'), true)
     assert.strictEqual(isCurrentPlan(plan, '2028-03-02'), false)
     assert.match(formatDate('2028-02-29', 'en-GB'), /29 Feb/)
+  })
+})
+
+describe('todayLocal()', () => {
+  // The one place local time enters the date maths: "today" for
+  // current-plan detection and today's-meals rendering is the user's LOCAL
+  // calendar date, not the UTC date. These tests must pass under both
+  // TZ=Europe/Amsterdam and TZ=Pacific/Auckland — so fixed expectations are
+  // only asserted for instants where both zones agree on the local date
+  // (UTC time of day ≤ 10:00 keeps Amsterdam (+1/+2) and Auckland (+12/+13)
+  // on the same calendar day), and every other instant is cross-checked
+  // against an independent local-date implementation (Intl en-CA yields
+  // YYYY-MM-DD in the process's own zone).
+
+  const localDateViaIntl = (now: Date): string =>
+    new Intl.DateTimeFormat('en-CA', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(now)
+
+  it('matches an independent local-date implementation across zones and DST', () => {
+    for (const iso of [
+      '2026-01-01T00:30:00.000Z',
+      '2026-01-01T11:30:00.000Z', // Amsterdam and Auckland disagree here
+      '2026-03-29T00:30:00.000Z', // Amsterdam springs forward this day
+      '2026-03-29T12:00:00.000Z',
+      '2026-06-30T23:30:00.000Z',
+      '2026-10-25T00:30:00.000Z', // Amsterdam falls back this day
+      '2026-10-25T12:00:00.000Z',
+      '2026-12-31T23:00:00.000Z',
+    ]) {
+      const now = new Date(iso)
+      assert.strictEqual(todayLocal(now), localDateViaIntl(now), iso)
+    }
+  })
+
+  it('formats the local calendar date as YYYY-MM-DD where both test zones agree', () => {
+    // UTC time of day ≤ 10:00: Amsterdam (+1/+2) and Auckland (+12/+13)
+    // are both still on the same calendar day, so the expectation holds
+    // under either TZ.
+    assert.strictEqual(
+      todayLocal(new Date('2026-03-29T05:00:00.000Z')),
+      '2026-03-29',
+    )
+    assert.strictEqual(
+      todayLocal(new Date('2026-10-25T05:00:00.000Z')),
+      '2026-10-25',
+    )
+    assert.strictEqual(
+      todayLocal(new Date('2026-12-31T08:00:00.000Z')),
+      '2026-12-31',
+    )
+  })
+
+  it('zero-pads month and day (YYYY-MM-DD shape, not YYYY-M-D)', () => {
+    assert.strictEqual(
+      todayLocal(new Date('2026-01-05T08:00:00.000Z')),
+      '2026-01-05',
+    )
+    assert.match(
+      todayLocal(new Date('2026-01-05T08:00:00.000Z')),
+      /^\d{4}-\d{2}-\d{2}$/,
+    )
+  })
+})
+
+describe('dayIndex()', () => {
+  // The index of a calendar date within a plan that starts on `start`:
+  // whole days between the two dates through UTC-midnight maths, so DST
+  // cannot shift the count. Negative when the date is before the start;
+  // callers compare the result against the plan's day count.
+
+  it('returns 0 on the start date itself', () => {
+    assert.strictEqual(dayIndex('2026-03-28', '2026-03-28'), 0)
+  })
+
+  it('counts whole days forward', () => {
+    assert.strictEqual(dayIndex('2026-03-28', '2026-03-30'), 2)
+    assert.strictEqual(dayIndex('2026-01-01', '2026-01-01'), 0)
+    assert.strictEqual(dayIndex('2026-01-01', '2027-01-01'), 365)
+  })
+
+  it('returns a negative index before the start', () => {
+    assert.strictEqual(dayIndex('2026-03-28', '2026-03-27'), -1)
+    assert.strictEqual(dayIndex('2026-03-28', '2026-01-01'), -86)
+  })
+
+  it('crosses the spring DST boundary without off-by-one (Europe/Amsterdam switches 2026-03-29)', () => {
+    assert.strictEqual(dayIndex('2026-03-28', '2026-03-29'), 1)
+    assert.strictEqual(dayIndex('2026-03-28', '2026-03-30'), 2)
+    assert.strictEqual(dayIndex('2026-03-29', '2026-03-28'), -1)
+  })
+
+  it('crosses the autumn DST boundary without off-by-one (Europe/Amsterdam switches 2026-10-25)', () => {
+    assert.strictEqual(dayIndex('2026-10-24', '2026-10-25'), 1)
+    assert.strictEqual(dayIndex('2026-10-24', '2026-10-26'), 2)
+    assert.strictEqual(dayIndex('2026-10-25', '2026-10-24'), -1)
+  })
+
+  it('crosses month and year boundaries', () => {
+    assert.strictEqual(dayIndex('2026-02-28', '2026-03-01'), 1)
+    assert.strictEqual(dayIndex('2026-12-31', '2027-01-02'), 2)
+    assert.strictEqual(dayIndex('2028-02-28', '2028-03-01'), 2) // leap year
+  })
+
+  it('throws on an impossible calendar date instead of rolling over', () => {
+    assert.throws(() => dayIndex('2026-02-30', '2026-03-01'), /2026-02-30/)
+    assert.throws(() => dayIndex('2026-03-01', '2026-13-01'), /2026-13-01/)
+    assert.throws(() => dayIndex('next monday', '2026-03-01'), /next monday/)
   })
 })
 

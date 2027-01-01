@@ -101,3 +101,32 @@ export const formatDate = (date: string, locale: string): string =>
     month: 'short',
     timeZone: 'UTC',
   }).format(new Date(utcMidnight(date)))
+
+/**
+ * The LOCAL calendar date of `now` as a YYYY-MM-DD string — the one place
+ * local time enters the date maths (everything else stays UTC-midnight,
+ * see the module header): "today" for current-plan detection and for
+ * rendering today's meals is the user's local today, not the UTC date —
+ * near midnight the two differ, and a UTC-based "today" would show
+ * yesterday's or tomorrow's meals. The clock is injected (house rule: never
+ * read inside pure functions). The output always has the YYYY-MM-DD shape
+ * (zero-padded), so it feeds isCalendarDate/utcMidnight directly.
+ */
+export const todayLocal = (now: Date): string => {
+  const year = String(now.getFullYear()).padStart(4, '0')
+  const month = String(now.getMonth() + 1).padStart(2, '0')
+  const day = String(now.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+/**
+ * The index of `date` within a plan that starts on `start`: the whole days
+ * between the two calendar dates through UTC-midnight maths, so a DST
+ * switch inside the span cannot shift the count (Review Focus 2). Negative
+ * when `date` is before `start`; callers compare the result against the
+ * plan's day count (the day at this index is "today" when the plan is
+ * current). THROWS on input that is not a real calendar date, like every
+ * other caller of utcMidnight (final-review finding C2).
+ */
+export const dayIndex = (start: string, date: string): number =>
+  (utcMidnight(date) - utcMidnight(start)) / MS_PER_DAY
