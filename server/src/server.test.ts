@@ -51,6 +51,7 @@ type TestServer = {
   readonly port: number
   readonly origin: string
   readonly logs: string[]
+  readonly dbPath: string
   close(): Promise<void>
 }
 
@@ -100,6 +101,7 @@ const startServer = async (
     port,
     origin: `http://127.0.0.1:${port}`,
     logs,
+    dbPath,
     close: () =>
       new Promise<void>((resolve) => {
         server.closeAllConnections()
@@ -1352,6 +1354,51 @@ describe('tier-2 server: headers, caching, gzip, static and SPA fallback', () =>
     const version = await api(server, 'GET', '/version')
     assert.equal(version.status, 200)
     assert.deepEqual(json(version), { commit: REVISION })
+  })
+})
+
+describe('tier-2 server: /health alias and fail-closed health (ruling R-1.5-1)', () => {
+  let server: TestServer
+  before(async () => {
+    server = await startServer({ seed: { email: EMAIL, password: PASSWORD } })
+  })
+  after(() => server.close())
+
+  it('serves GET /health as a public alias of /api/health, same body', async () => {
+    // No session: the host gates container health on this path.
+    const alias = await api(server, 'GET', '/health')
+    assert.equal(alias.status, 200)
+    const apiHealth = await api(server, 'GET', '/api/health')
+    assert.equal(apiHealth.status, 200)
+    assert.deepEqual(json(alias), json(apiHealth))
+    assert.deepEqual(json(alias), {
+      ok: true,
+      version: REVISION,
+      schemaVersion: 1,
+    })
+    // Both paths go through the shared send path (ruling A).
+    assertSecurityHeaders(alias.headers)
+    // /health is not under /api/*: like /version it sets no-store
+    // explicitly — a health answer must never be cached.
+    assert.equal(alias.headers['cache-control'], 'no-store')
+  })
+
+  it('fails closed with 503 on BOTH paths when the health read is broken', async () => {
+    // Break the meta read behind the running server: drop the meta table
+    // through a second connection to the same database file (WAL allows it).
+    const db = openDatabase(server.dbPath)
+    db.exec('DROP TABLE meta')
+    db.close()
+    for (const path of ['/health', '/api/health']) {
+      const res = await api(server, 'GET', path)
+      assert.equal(res.status, 503, path)
+      assert.deepEqual(json(res), {
+        ok: false,
+        version: REVISION,
+        schemaVersion: null,
+      })
+      assertSecurityHeaders(res.headers)
+    }
   })
 })
 

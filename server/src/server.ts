@@ -28,11 +28,12 @@ import type { DatabaseSync } from 'node:sqlite'
 // directly on 127.0.0.1 with an ephemeral port.
 //
 // Request pipeline, in order (interpretation calls, flagged in the report):
-// 1. 426 on /api/* and /version when X-RM5K-API-Client is a lower major.
+// 1. 426 on /api/*, /version and /health when X-RM5K-API-Client is a lower
+//    major.
 // 2. The §7.4 origin check on every non-GET request (403).
 // 3. Auth on /api/* except POST /api/auth/login and GET /api/health (401).
-// 4. /api/events (SSE), the router (/api/* + /version), or static serving
-//    with the SPA fallback (GET only; other methods 405).
+// 4. /api/events (SSE), the router (/api/* + /version + /health), or static
+//    serving with the SPA fallback (GET only; other methods 405).
 
 // The server's API major (spec §7.3: X-RM5K-API). Bumped deliberately when
 // the API breaks; main.ts passes it to createServer.
@@ -50,7 +51,8 @@ export type ServerConfig = {
 }
 
 // Every /api/* route except the login and the public health check requires a
-// session. /version and static are public (CI polls /version).
+// session. /version, /health (the alias, not under /api/*) and static are
+// public (CI polls /version; the host gates container health on /health).
 const requiresAuth = (method: string, path: string): boolean =>
   !(method === 'POST' && path === '/api/auth/login') &&
   !(method === 'GET' && path === '/api/health')
@@ -112,6 +114,21 @@ export const createServer = (config: ServerConfig): http.Server => {
   addMealPlanRoutes(router, deps)
   addShoppingListRoutes(router, deps)
   router.add('GET', '/api/health', () => healthReply(db, config.revision))
+  // Ruling R-1.5-1: /health is an alias of /api/health serving the SAME
+  // fail-closed handler — spec §3/§10.2/§11 name /health literally, §7.3
+  // names /api/health; serving both satisfies every reader, and the phase-4
+  // app declaration documents the path. Public like /api/health (not under
+  // /api/*, so no auth). Not under /api/* either, so like /version it sets
+  // Cache-Control: no-store explicitly — a health answer must never be
+  // cached, and today /health would otherwise fall through to the SPA
+  // fallback and answer 200 with index.html.
+  router.add('GET', '/health', () => {
+    const reply = healthReply(db, config.revision)
+    return {
+      ...reply,
+      headers: { ...reply.headers, 'Cache-Control': 'no-store' },
+    }
+  })
   // Ruling B: /version is not under /api/*, so the router adds no
   // Cache-Control; the route sets no-store explicitly (CI polls it).
   router.add('GET', '/version', () =>
@@ -214,7 +231,8 @@ export const createServer = (config: ServerConfig): http.Server => {
     const started = now().getTime()
     const method = (request.method ?? 'GET').toUpperCase()
     const path = (request.url ?? '/').split('?', 1)[0] ?? '/'
-    const apiSurface = isApiPath(path) || path === '/version'
+    const apiSurface =
+      isApiPath(path) || path === '/version' || path === '/health'
     let user: User | null = null
     let status: number
     try {

@@ -209,7 +209,7 @@ DELETE /api/shopping-list/:id       (renormalises positions)
 POST   /api/shopping-list/from-recipe/:recipeId   → appends enabled ingredients, one transaction
 
 GET    /api/events                  text/event-stream; heartbeat comment every 25 s; retry: hint
-GET    /api/health                  → {ok, version, schemaVersion}; fails closed (503) when broken
+GET    /api/health and GET /health (alias) → {ok, version, schemaVersion}; fails closed (503) when broken
 GET    /version                     → {commit} — the built commit SHA (contract item 3; CI polls it)
 ```
 
