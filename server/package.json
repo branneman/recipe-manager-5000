@@ -1,5 +1,8 @@
 {
   "name": "@rm5k/server",
   "private": true,
-  "type": "module"
+  "type": "module",
+  "dependencies": {
+    "@rm5k/shared": "*"
+  }
 }

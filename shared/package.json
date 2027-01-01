@@ -1,5 +1,8 @@
 {
   "name": "@rm5k/shared",
   "private": true,
-  "type": "module"
+  "type": "module",
+  "exports": {
+    "./types": "./src/types.ts"
+  }
 }
