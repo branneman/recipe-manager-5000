@@ -6,15 +6,45 @@
 
 const MS_PER_DAY = 86_400_000
 
-/** UTC-midnight timestamp for a YYYY-MM-DD calendar date. */
-const utcMidnight = (date: string): number => {
-  const [year, month, day] = date.split('-').map(Number)
-  return Date.UTC(year, month - 1, day)
-}
+const DATE_SHAPE = /^\d{4}-\d{2}-\d{2}$/
 
 /** YYYY-MM-DD string for a UTC-midnight timestamp. */
 const toDateString = (timestamp: number): string =>
   new Date(timestamp).toISOString().slice(0, 10)
+
+/**
+ * True when date is a REAL YYYY-MM-DD calendar date: the shape matches and
+ * the date round-trips through UTC-midnight Date maths. Bare Date.UTC rolls
+ * impossible dates over (2026-02-30 → 2026-03-02, 2026-13-01 → 2027-01-01),
+ * so the round-trip — not the shape — is what proves existence
+ * (final-review finding C2). Exported for validate.ts's API-boundary check,
+ * which needs a boolean, not a throw. Note: years 0000–0099 do not
+ * round-trip (Date.UTC maps them to 1900+year) and are therefore rejected —
+ * fail-loud, and irrelevant for a household meal planner.
+ */
+export const isCalendarDate = (date: string): boolean => {
+  if (!DATE_SHAPE.test(date)) return false
+  const [year, month, day] = date.split('-').map(Number)
+  return toDateString(Date.UTC(year, month - 1, day)) === date
+}
+
+/**
+ * UTC-midnight timestamp for a YYYY-MM-DD calendar date. THROWS on input
+ * that is not a real calendar date (final-review finding C2): the old bare
+ * Date.UTC silently rolled impossible dates over, corrupting every
+ * downstream computation. All callers (addDays, isCurrentPlan, formatDate)
+ * inherit the throw; a corrupt stored startDate thus surfaces as a logged
+ * 500 (fail closed), never a silent rollover.
+ */
+const utcMidnight = (date: string): number => {
+  if (!isCalendarDate(date)) {
+    throw new Error(
+      `not a real YYYY-MM-DD calendar date: ${JSON.stringify(date)}`,
+    )
+  }
+  const [year, month, day] = date.split('-').map(Number)
+  return Date.UTC(year, month - 1, day)
+}
 
 /** Adds (or subtracts) days to a YYYY-MM-DD calendar date, DST-safe. */
 export const addDays = (date: string, days: number): string =>

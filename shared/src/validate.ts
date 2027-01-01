@@ -1,3 +1,5 @@
+import { isCalendarDate } from './dates.ts'
+
 // Boundary validation for the API input shapes of spec §7.3. Pure functions:
 // unknown in, FieldError[] out; an empty array means valid. The server
 // (Task 1.5) maps a non-empty array to 400 { error: { code: 'validation',
@@ -18,8 +20,11 @@
 //   need a spec decision that §7.3 does not make.
 // - startDate: null is ACCEPTED (ruling R-1.1-1 — POST /api/meal-plans
 //   {name} creates a plan with no start); when present it must match
-//   /^\d{4}-\d{2}-\d{2}$/. Deeper round-trip date validation (e.g.
-//   2026-02-30) is a deferred minor owned by the final review.
+//   /^\d{4}-\d{2}-\d{2}$/ AND be a real calendar date — the round-trip
+//   check (isCalendarDate from dates.ts) rejects impossible dates like
+//   2026-02-30 with a field error (final-review finding C2), so a client
+//   gets a 400 instead of a stored corrupt date that would silently roll
+//   over downstream.
 //
 // Error shape (design choice, ruling 6): { field, message } — field is a
 // dotted/indexed path ('tags[2]', 'ingredients[0].text', 'days[0].dinner');
@@ -372,6 +377,14 @@ export const validateMealPlan = (
       errors.push({
         field: 'startDate',
         message: 'must match YYYY-MM-DD or be null',
+      })
+    } else if (!isCalendarDate(input.startDate)) {
+      // Shape-valid but impossible (2026-02-30, 2026-13-01): reject at the
+      // boundary with a field error (final-review finding C2) — storing it
+      // would silently roll over in every downstream date computation.
+      errors.push({
+        field: 'startDate',
+        message: 'is not a real calendar date (YYYY-MM-DD)',
       })
     }
   }

@@ -1,4 +1,4 @@
-import { addDays, formatDate, isCurrentPlan } from './dates.ts'
+import { addDays, formatDate, isCalendarDate, isCurrentPlan } from './dates.ts'
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
@@ -120,6 +120,96 @@ describe('isCurrentPlan()', () => {
     assert.strictEqual(isCurrentPlan(plan, '2026-03-31'), false)
     assert.strictEqual(isCurrentPlan(plan, '2026-04-01'), false)
     assert.strictEqual(isCurrentPlan(plan, '2026-03-27'), false)
+  })
+})
+
+describe('isCalendarDate()', () => {
+  // The shared round-trip check: shape AND existence on the proleptic
+  // calendar. Exported for validate.ts's API-boundary check (C2b).
+
+  it('accepts real dates, including leap day and DST-boundary days', () => {
+    for (const date of [
+      '2026-01-01',
+      '2026-02-28',
+      '2026-03-29',
+      '2026-10-25',
+      '2026-12-31',
+      '2028-02-29',
+      '2027-02-28',
+    ]) {
+      assert.strictEqual(isCalendarDate(date), true, date)
+    }
+  })
+
+  it('rejects impossible calendar dates', () => {
+    for (const date of [
+      '2026-02-30',
+      '2026-02-29',
+      '2026-04-31',
+      '2026-13-01',
+      '2026-00-10',
+      '2026-01-00',
+      '2026-01-32',
+    ]) {
+      assert.strictEqual(isCalendarDate(date), false, date)
+    }
+  })
+
+  it('rejects malformed shapes', () => {
+    for (const date of [
+      '',
+      '2026-3-9',
+      '29-03-2026',
+      'next monday',
+      '2026-03-29T00:00:00.000Z',
+      ' 2026-03-29',
+    ]) {
+      assert.strictEqual(isCalendarDate(date), false, date)
+    }
+  })
+})
+
+describe('impossible calendar dates (final-review finding C2)', () => {
+  // Bare Date.UTC rolls 2026-02-30 over to 2026-03-02 silently; every
+  // caller must now fail loudly instead. utcMidnight itself is module-
+  // private, so the throw is pinned through its public callers.
+
+  it('addDays throws on an impossible date instead of rolling over', () => {
+    assert.throws(() => addDays('2026-02-30', 1), /2026-02-30/)
+    assert.throws(() => addDays('2026-13-01', 1), /2026-13-01/)
+    assert.throws(() => addDays('2026-02-29', 1), /2026-02-29/)
+  })
+
+  it('addDays throws on a malformed shape', () => {
+    assert.throws(() => addDays('2026-3-9', 1), /2026-3-9/)
+    assert.throws(() => addDays('next monday', 1), /next monday/)
+  })
+
+  it('isCurrentPlan throws on a corrupt stored startDate (fail closed)', () => {
+    // A corrupt start_date in the DB is out-of-band tampering; the throw
+    // surfaces as a logged 500, never a silently-rolled-over comparison.
+    const plan = { startDate: '2026-02-30', days: days(5) }
+    assert.throws(() => isCurrentPlan(plan, '2026-03-02'), /2026-02-30/)
+  })
+
+  it('isCurrentPlan throws on a malformed today', () => {
+    const plan = { startDate: '2026-03-01', days: days(5) }
+    assert.throws(() => isCurrentPlan(plan, '2026-13-01'), /2026-13-01/)
+  })
+
+  it('formatDate throws on an impossible date', () => {
+    assert.throws(() => formatDate('2026-02-30', 'en-GB'), /2026-02-30/)
+  })
+
+  it('valid dates still work through every caller (leap day, DST boundaries)', () => {
+    assert.strictEqual(addDays('2028-02-29', 1), '2028-03-01')
+    assert.strictEqual(addDays('2028-03-01', -1), '2028-02-29')
+    assert.strictEqual(addDays('2026-03-28', 1), '2026-03-29')
+    const plan = { startDate: '2028-02-29', days: days(2) }
+    assert.strictEqual(isCurrentPlan(plan, '2028-02-29'), true)
+    assert.strictEqual(isCurrentPlan(plan, '2028-03-01'), true)
+    assert.strictEqual(isCurrentPlan(plan, '2028-03-02'), false)
+    assert.match(formatDate('2028-02-29', 'en-GB'), /29 Feb/)
   })
 })
 

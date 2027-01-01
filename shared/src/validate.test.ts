@@ -244,6 +244,32 @@ describe('validateMealPlan()', () => {
     )
   })
 
+  it('rejects an impossible calendar startDate with a field error (final-rev C2)', () => {
+    // 2026-02-30 matches the YYYY-MM-DD shape but does not exist; bare
+    // Date.UTC would roll it over to 2026-03-02. The boundary must reject
+    // it with a 400 field error instead of storing a corrupt date.
+    const errors = validateMealPlan({ name: 'Week 1', startDate: '2026-02-30' })
+    assert.deepStrictEqual(fields(errors), ['startDate'])
+    assert.match(errors[0].message, /not a real calendar date/)
+  })
+
+  it('rejects other impossible startDates (month 13, non-leap Feb 29, April 31)', () => {
+    for (const startDate of ['2026-13-01', '2026-02-29', '2026-04-31']) {
+      assert.deepStrictEqual(
+        fields(validateMealPlan({ name: 'Week 1', startDate })),
+        ['startDate'],
+        `startDate ${JSON.stringify(startDate)}`,
+      )
+    }
+  })
+
+  it('still accepts a real leap-day startDate (2028-02-29)', () => {
+    assert.deepStrictEqual(
+      validateMealPlan({ name: 'Week 1', startDate: '2028-02-29' }),
+      [],
+    )
+  })
+
   it('rejects an over-long name', () => {
     assert.deepStrictEqual(
       fields(validateMealPlan({ name: longString(201) })),
@@ -370,6 +396,15 @@ describe('validateMealPlan() partial mode (PATCH {name?, startDate?})', () => {
       fields(validateMealPlan({ startDate: 20260329 }, { partial: true })),
       ['startDate'],
     )
+  })
+
+  it('rejects an impossible calendar startDate in partial mode too', () => {
+    const errors = validateMealPlan(
+      { startDate: '2026-02-30' },
+      { partial: true },
+    )
+    assert.deepStrictEqual(fields(errors), ['startDate'])
+    assert.match(errors[0].message, /not a real calendar date/)
   })
 
   it('validates days when present, identically to full mode', () => {
