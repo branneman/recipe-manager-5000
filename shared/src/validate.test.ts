@@ -1,0 +1,404 @@
+import {
+  validateMealPlan,
+  validateMealValue,
+  validateRecipe,
+  validateShoppingItem,
+} from './validate.ts'
+import assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
+
+// Boundary validation for the API input shapes of spec §7.3. The validators
+// check types, required fields and limits only — cleaning (trim/dedupe of
+// tags, etc.) is normalise.ts's job (Task 0.3), so untrimmed or empty tag
+// strings are NOT validation errors here. Limits are the conservative ones
+// documented in validate.ts's module header.
+//
+// Error shape under test: { field, message } with dotted/indexed field paths
+// ('tags[2]', 'ingredients[0].text'); '$' means the whole input.
+
+const fields = (errors: { field: string }[]): string[] =>
+  errors.map((e) => e.field)
+
+const longString = (n: number): string => 'x'.repeat(n)
+
+describe('validateRecipe()', () => {
+  it('accepts a full valid recipe (PUT edit-form shape)', () => {
+    const errors = validateRecipe({
+      name: 'Pancakes',
+      persons: '4',
+      timeMinutes: '30',
+      tags: ['breakfast', ' sweet '],
+      notes: 'Serve with syrup',
+      source: 'https://example.com/pancakes',
+      ingredients: [
+        { id: 'a1', text: '200 g flour', enabled: true },
+        { id: 'a2', text: '2 eggs', enabled: false },
+      ],
+      steps: [{ id: 'b1', text: 'Mix everything', enabled: true }],
+    })
+    assert.deepStrictEqual(errors, [])
+  })
+
+  it('accepts the POST shape {name} with all other fields absent', () => {
+    assert.deepStrictEqual(validateRecipe({ name: 'Pancakes' }), [])
+  })
+
+  it('accepts null for the nullable text fields', () => {
+    const errors = validateRecipe({
+      name: 'Pancakes',
+      persons: null,
+      timeMinutes: null,
+      notes: null,
+      source: null,
+    })
+    assert.deepStrictEqual(errors, [])
+  })
+
+  it('rejects a missing name', () => {
+    assert.deepStrictEqual(fields(validateRecipe({})), ['name'])
+  })
+
+  it('rejects an empty name', () => {
+    assert.deepStrictEqual(fields(validateRecipe({ name: '' })), ['name'])
+  })
+
+  it('rejects an over-long name (> 200 chars)', () => {
+    const errors = validateRecipe({ name: longString(201) })
+    assert.deepStrictEqual(fields(errors), ['name'])
+    assert.match(errors[0].message, /200/)
+  })
+
+  it('accepts a name of exactly 200 chars', () => {
+    assert.deepStrictEqual(validateRecipe({ name: longString(200) }), [])
+  })
+
+  it('rejects a wrong-typed name', () => {
+    assert.deepStrictEqual(fields(validateRecipe({ name: 42 })), ['name'])
+  })
+
+  it('rejects a wrong-typed persons (legacy stores them as text)', () => {
+    assert.deepStrictEqual(
+      fields(validateRecipe({ name: 'Pancakes', persons: 4 })),
+      ['persons'],
+    )
+  })
+
+  it('rejects over-long persons and timeMinutes (> 50 chars)', () => {
+    const errors = validateRecipe({
+      name: 'Pancakes',
+      persons: longString(51),
+      timeMinutes: longString(51),
+    })
+    assert.deepStrictEqual(fields(errors), ['persons', 'timeMinutes'])
+  })
+
+  it('rejects wrong-typed tags (not an array)', () => {
+    assert.deepStrictEqual(
+      fields(validateRecipe({ name: 'Pancakes', tags: 'breakfast' })),
+      ['tags'],
+    )
+  })
+
+  it('rejects tags containing non-strings', () => {
+    const errors = validateRecipe({
+      name: 'Pancakes',
+      tags: ['ok', 5, 'also-ok'],
+    })
+    assert.deepStrictEqual(fields(errors), ['tags[1]'])
+  })
+
+  it('rejects more than 20 tags', () => {
+    const errors = validateRecipe({
+      name: 'Pancakes',
+      tags: Array.from({ length: 21 }, (_, i) => `tag${i}`),
+    })
+    assert.deepStrictEqual(fields(errors), ['tags'])
+  })
+
+  it('rejects a tag longer than 50 chars', () => {
+    const errors = validateRecipe({
+      name: 'Pancakes',
+      tags: ['ok', longString(51)],
+    })
+    assert.deepStrictEqual(fields(errors), ['tags[1]'])
+  })
+
+  it('does NOT reject untrimmed or empty tag strings (normalise.ts cleans those)', () => {
+    const errors = validateRecipe({
+      name: 'Pancakes',
+      tags: ['  spaced  ', '', 'dup', 'dup'],
+    })
+    assert.deepStrictEqual(errors, [])
+  })
+
+  it('rejects over-long notes and source (> 2000 chars)', () => {
+    const errors = validateRecipe({
+      name: 'Pancakes',
+      notes: longString(2001),
+      source: longString(2001),
+    })
+    assert.deepStrictEqual(fields(errors), ['notes', 'source'])
+  })
+
+  it('rejects wrong-typed ingredients (not an array)', () => {
+    assert.deepStrictEqual(
+      fields(validateRecipe({ name: 'Pancakes', ingredients: {} })),
+      ['ingredients'],
+    )
+  })
+
+  it('rejects more than 200 ingredient lines', () => {
+    const errors = validateRecipe({
+      name: 'Pancakes',
+      ingredients: Array.from({ length: 201 }, (_, i) => ({
+        id: `id${i}`,
+        text: 'x',
+        enabled: true,
+      })),
+    })
+    assert.deepStrictEqual(fields(errors), ['ingredients'])
+  })
+
+  it('rejects a line with over-long text (> 500 chars)', () => {
+    const errors = validateRecipe({
+      name: 'Pancakes',
+      steps: [{ id: 'b1', text: longString(501), enabled: true }],
+    })
+    assert.deepStrictEqual(fields(errors), ['steps[0].text'])
+  })
+
+  it('rejects a line with a wrong-typed enabled flag', () => {
+    const errors = validateRecipe({
+      name: 'Pancakes',
+      ingredients: [{ id: 'a1', text: 'flour', enabled: 'yes' }],
+    })
+    assert.deepStrictEqual(fields(errors), ['ingredients[0].enabled'])
+  })
+
+  it('rejects a line with a missing enabled flag', () => {
+    const errors = validateRecipe({
+      name: 'Pancakes',
+      ingredients: [{ id: 'a1', text: 'flour' }],
+    })
+    assert.deepStrictEqual(fields(errors), ['ingredients[0].enabled'])
+  })
+
+  it('rejects a line that is not an object', () => {
+    const errors = validateRecipe({
+      name: 'Pancakes',
+      ingredients: ['flour'],
+    })
+    assert.deepStrictEqual(fields(errors), ['ingredients[0]'])
+  })
+
+  it('ignores unknown extra fields', () => {
+    const errors = validateRecipe({ name: 'Pancakes', bogus: 'field' })
+    assert.deepStrictEqual(errors, [])
+  })
+
+  it('rejects a non-object input', () => {
+    for (const input of [null, 42, 'recipe', ['name']]) {
+      assert.deepStrictEqual(fields(validateRecipe(input)), ['$'])
+    }
+  })
+})
+
+describe('validateMealPlan()', () => {
+  it('accepts the POST shape {name} with no startDate', () => {
+    assert.deepStrictEqual(validateMealPlan({ name: 'Week 1' }), [])
+  })
+
+  it('accepts a null startDate (ruling R-1.1-1: a plan may have no start)', () => {
+    assert.deepStrictEqual(
+      validateMealPlan({ name: 'Week 1', startDate: null }),
+      [],
+    )
+  })
+
+  it('accepts a YYYY-MM-DD startDate', () => {
+    assert.deepStrictEqual(
+      validateMealPlan({ name: 'Week 1', startDate: '2026-03-29' }),
+      [],
+    )
+  })
+
+  it('rejects a startDate that is not YYYY-MM-DD shaped', () => {
+    for (const startDate of [
+      '29-03-2026',
+      '2026-3-9',
+      '2026-03-29T00:00:00.000Z',
+      'next monday',
+    ]) {
+      assert.deepStrictEqual(
+        fields(validateMealPlan({ name: 'Week 1', startDate })),
+        ['startDate'],
+        `startDate ${JSON.stringify(startDate)}`,
+      )
+    }
+  })
+
+  it('rejects a wrong-typed startDate', () => {
+    assert.deepStrictEqual(
+      fields(validateMealPlan({ name: 'Week 1', startDate: 20260329 })),
+      ['startDate'],
+    )
+  })
+
+  it('rejects an over-long name', () => {
+    assert.deepStrictEqual(
+      fields(validateMealPlan({ name: longString(201) })),
+      ['name'],
+    )
+  })
+
+  it('accepts days with valid meal values when present', () => {
+    const errors = validateMealPlan({
+      name: 'Week 1',
+      startDate: '2026-03-29',
+      days: [
+        {
+          id: 'd1',
+          breakfast: { text: 'Bread' },
+          lunch: { recipeId: 'r1' },
+          dinner: null,
+        },
+      ],
+    })
+    assert.deepStrictEqual(errors, [])
+  })
+
+  it('rejects a day with an invalid meal value, tagged with its path', () => {
+    const errors = validateMealPlan({
+      name: 'Week 1',
+      days: [
+        {
+          id: 'd1',
+          breakfast: null,
+          lunch: null,
+          dinner: { text: 'Soup', recipeId: 'r1' },
+        },
+      ],
+    })
+    assert.deepStrictEqual(fields(errors), ['days[0].dinner'])
+  })
+
+  it('rejects a day with a missing meal slot', () => {
+    const errors = validateMealPlan({
+      name: 'Week 1',
+      days: [{ id: 'd1', breakfast: null, lunch: null }],
+    })
+    assert.deepStrictEqual(fields(errors), ['days[0].dinner'])
+  })
+
+  it('rejects wrong-typed days (not an array)', () => {
+    assert.deepStrictEqual(
+      fields(validateMealPlan({ name: 'Week 1', days: {} })),
+      ['days'],
+    )
+  })
+
+  it('rejects a non-object input', () => {
+    assert.deepStrictEqual(fields(validateMealPlan(null)), ['$'])
+  })
+})
+
+describe('validateShoppingItem()', () => {
+  it('accepts a valid item', () => {
+    assert.deepStrictEqual(validateShoppingItem({ text: 'Milk' }), [])
+  })
+
+  it('rejects empty text', () => {
+    assert.deepStrictEqual(fields(validateShoppingItem({ text: '' })), ['text'])
+  })
+
+  it('rejects missing text', () => {
+    assert.deepStrictEqual(fields(validateShoppingItem({})), ['text'])
+  })
+
+  it('rejects over-long text (> 500 chars)', () => {
+    const errors = validateShoppingItem({ text: longString(501) })
+    assert.deepStrictEqual(fields(errors), ['text'])
+    assert.match(errors[0].message, /500/)
+  })
+
+  it('accepts text of exactly 500 chars', () => {
+    assert.deepStrictEqual(validateShoppingItem({ text: longString(500) }), [])
+  })
+
+  it('rejects wrong-typed text', () => {
+    assert.deepStrictEqual(fields(validateShoppingItem({ text: 5 })), ['text'])
+  })
+
+  it('rejects a non-object input', () => {
+    assert.deepStrictEqual(fields(validateShoppingItem('Milk')), ['$'])
+  })
+})
+
+describe('validateMealValue()', () => {
+  it('accepts null (empty slot)', () => {
+    assert.deepStrictEqual(validateMealValue(null), [])
+  })
+
+  it('accepts { text } with a non-empty string', () => {
+    assert.deepStrictEqual(validateMealValue({ text: 'Leftovers' }), [])
+  })
+
+  it('accepts { recipeId } with a non-empty string', () => {
+    assert.deepStrictEqual(
+      validateMealValue({ recipeId: '3fa85f64-5717-4562-b3fc-2c963f66afa6' }),
+      [],
+    )
+  })
+
+  it('rejects an empty object (neither text nor recipeId)', () => {
+    assert.deepStrictEqual(fields(validateMealValue({})), ['value'])
+  })
+
+  it('rejects both text and recipeId present', () => {
+    assert.deepStrictEqual(
+      fields(validateMealValue({ text: 'Soup', recipeId: 'r1' })),
+      ['value'],
+    )
+  })
+
+  it('rejects an empty text', () => {
+    assert.deepStrictEqual(fields(validateMealValue({ text: '' })), [
+      'value.text',
+    ])
+  })
+
+  it('rejects a wrong-typed text', () => {
+    assert.deepStrictEqual(fields(validateMealValue({ text: 5 })), [
+      'value.text',
+    ])
+  })
+
+  it('rejects over-long text (> 500 chars)', () => {
+    assert.deepStrictEqual(
+      fields(validateMealValue({ text: longString(501) })),
+      ['value.text'],
+    )
+  })
+
+  it('rejects an empty recipeId', () => {
+    assert.deepStrictEqual(fields(validateMealValue({ recipeId: '' })), [
+      'value.recipeId',
+    ])
+  })
+
+  it('rejects a wrong-typed recipeId', () => {
+    assert.deepStrictEqual(fields(validateMealValue({ recipeId: 5 })), [
+      'value.recipeId',
+    ])
+  })
+
+  it('rejects a non-object, non-null value', () => {
+    for (const input of ['Soup', 42, true, ['text']]) {
+      assert.deepStrictEqual(fields(validateMealValue(input)), ['value'])
+    }
+  })
+
+  it('rejects undefined (a missing value is not null)', () => {
+    assert.deepStrictEqual(fields(validateMealValue(undefined)), ['value'])
+  })
+})
