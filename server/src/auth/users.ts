@@ -121,3 +121,53 @@ export const setThemeMode = (
   }
   return userFromRow(row)
 }
+
+// The three queries the rm5k users CLI needs (Task 1.6, controller ruling
+// 3) — additions beyond the Task 1.4 export list, flagged in the Task 1.6
+// report. Same module style as the existing queries: fail loudly on an
+// unknown id, and the clock injected where a timestamp is written (none of
+// these three writes a timestamp — the users table has no updated_at).
+
+// `rm5k users list`: id + email for every account, ordered by email so the
+// output is deterministic. The password hash never leaves the database.
+export const listUsers = (
+  db: DatabaseSync,
+): Array<{ id: string; email: string }> =>
+  (
+    db.prepare('SELECT id, email FROM users ORDER BY email').all() as Array<{
+      id: string
+      email: string
+    }>
+  ).map((row) => ({ id: row.id, email: row.email }))
+
+// `rm5k users passwd <email>`: re-hash with hashPassword and store. The
+// hash is derived here, never passed in, so a caller cannot store a
+// plaintext or a weak hash. An unknown id throws rather than silently
+// updating nothing (same rule as setThemeMode). Interpretation call,
+// flagged in the Task 1.6 report: existing sessions are NOT invalidated —
+// spec §7.6 names no such requirement; a later task may add it.
+export const updatePasswordHash = async (
+  db: DatabaseSync,
+  userId: string,
+  password: string,
+): Promise<void> => {
+  const passwordHash = await hashPassword(password)
+  const result = db
+    .prepare('UPDATE users SET password_hash = ? WHERE id = ?')
+    .run(passwordHash, userId)
+  if (result.changes === 0) {
+    throw new Error(
+      `updatePasswordHash: no user with id ${JSON.stringify(userId)}`,
+    )
+  }
+}
+
+// `rm5k users remove <email>`: deletes the user row; the sessions cascade
+// via ON DELETE CASCADE (spec §7.2) with foreign_keys on (open.ts) — pinned
+// behaviorally in users.test.ts. An unknown id throws, same rule as above.
+export const deleteUser = (db: DatabaseSync, userId: string): void => {
+  const result = db.prepare('DELETE FROM users WHERE id = ?').run(userId)
+  if (result.changes === 0) {
+    throw new Error(`deleteUser: no user with id ${JSON.stringify(userId)}`)
+  }
+}

@@ -1,0 +1,19 @@
+#!/usr/bin/env node
+// The rm5k command line, by one name, so nobody has to remember where it
+// lives in the image (spec §7.6). The image puts this on PATH (phase 4).
+// It is only a wrapper — every command lives in server/src/cli.ts, and the
+// relative import keeps working in the image's /app layout.
+import { main } from '../server/src/cli.ts'
+
+main(process.argv.slice(2)).then(
+  (exitCode) => {
+    process.exitCode = exitCode
+  },
+  (error) => {
+    // Exit codes are the alerting interface: fail loudly, the class only.
+    console.error(
+      `rm5k: failed ${error instanceof Error ? error.constructor.name : typeof error}`,
+    )
+    process.exitCode = 1
+  },
+)

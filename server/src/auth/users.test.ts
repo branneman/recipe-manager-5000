@@ -1,7 +1,16 @@
 import { applyMigrations } from '../db/migrate.ts'
 import { openDatabase } from '../db/open.ts'
 import { DUMMY_HASH, isStrongEnough, parseHash } from './password.ts'
-import { createUser, findByEmail, setThemeMode, verifyLogin } from './users.ts'
+import { createSession, sessionUser } from './session.ts'
+import {
+  createUser,
+  deleteUser,
+  findByEmail,
+  listUsers,
+  setThemeMode,
+  updatePasswordHash,
+  verifyLogin,
+} from './users.ts'
 import assert from 'node:assert/strict'
 import type { DatabaseSync } from 'node:sqlite'
 import { describe, it } from 'node:test'
@@ -183,6 +192,106 @@ describe('setThemeMode', () => {
   it('refuses an unknown user id loudly', () => {
     const db = freshDb()
     assert.throws(() => setThemeMode(db, 'missing', 'dark'), /no user with id/)
+    db.close()
+  })
+})
+
+// The three queries the rm5k users CLI needs (Task 1.6, controller ruling
+// 3): listUsers for `users list`, updatePasswordHash for `users passwd`,
+// deleteUser for `users remove`. Additions beyond the Task 1.4 file list,
+// flagged in the Task 1.6 report.
+
+describe('listUsers', () => {
+  it('returns id + email for every user, ordered by email', () => {
+    const db = freshDb()
+    insertUserRow(db, { id: 'u2', email: 'bob@example.com' })
+    insertUserRow(db, { id: 'u1', email: 'anna@example.com' })
+    assert.deepEqual(listUsers(db), [
+      { id: 'u1', email: 'anna@example.com' },
+      { id: 'u2', email: 'bob@example.com' },
+    ])
+    db.close()
+  })
+
+  it('returns an empty list when there are no users', () => {
+    const db = freshDb()
+    assert.deepEqual(listUsers(db), [])
+    db.close()
+  })
+})
+
+describe('updatePasswordHash', () => {
+  it('re-hashes: the new password verifies, the old one no longer does', async () => {
+    const db = freshDb()
+    const user = await createUser(db, 'anna@example.com', 'old password', NOW)
+    await updatePasswordHash(db, user.id, 'new password')
+    assert.deepEqual(
+      await verifyLogin(db, 'anna@example.com', 'new password'),
+      user,
+    )
+    assert.equal(
+      await verifyLogin(db, 'anna@example.com', 'old password'),
+      null,
+    )
+    db.close()
+  })
+
+  it('stores a strong scrypt hash, never the plaintext', async () => {
+    const db = freshDb()
+    const user = await createUser(db, 'anna@example.com', 'old password', NOW)
+    await updatePasswordHash(db, user.id, 'new password')
+    const row = db
+      .prepare('SELECT password_hash FROM users WHERE id = ?')
+      .get(user.id) as { password_hash: string }
+    assert.notEqual(row.password_hash, 'new password')
+    const parsed = parseHash(row.password_hash)
+    assert.ok(parsed)
+    assert.equal(isStrongEnough(parsed), true)
+    db.close()
+  })
+
+  it('refuses an unknown user id loudly', async () => {
+    const db = freshDb()
+    await assert.rejects(
+      updatePasswordHash(db, 'missing', 'new password'),
+      /no user with id/,
+    )
+    db.close()
+  })
+})
+
+describe('deleteUser', () => {
+  it('removes the user and cascades the sessions (ON DELETE CASCADE)', async () => {
+    const db = freshDb()
+    const user = await createUser(db, 'anna@example.com', 'correct horse', NOW)
+    const token = createSession(db, user.id, NOW)
+    assert.notEqual(sessionUser(db, token, NOW), null)
+    deleteUser(db, user.id)
+    assert.equal(findByEmail(db, 'anna@example.com'), null)
+    // Behavioral check of the cascade, not just the DDL: the session row is
+    // gone, so the token no longer resolves to anyone.
+    assert.equal(sessionUser(db, token, NOW), null)
+    const row = db.prepare('SELECT COUNT(*) AS n FROM sessions').get() as {
+      n: number
+    }
+    assert.equal(row.n, 0)
+    db.close()
+  })
+
+  it('leaves other users and their sessions untouched', async () => {
+    const db = freshDb()
+    const anna = await createUser(db, 'anna@example.com', 'correct horse', NOW)
+    const bob = await createUser(db, 'bob@example.com', 'correct horse', NOW)
+    const bobToken = createSession(db, bob.id, NOW)
+    deleteUser(db, anna.id)
+    assert.notEqual(findByEmail(db, 'bob@example.com'), null)
+    assert.notEqual(sessionUser(db, bobToken, NOW), null)
+    db.close()
+  })
+
+  it('refuses an unknown user id loudly', () => {
+    const db = freshDb()
+    assert.throws(() => deleteUser(db, 'missing'), /no user with id/)
     db.close()
   })
 })
