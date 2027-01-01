@@ -168,6 +168,7 @@ shopping_items(id TEXT PK, text TEXT NOT NULL, position INTEGER NOT NULL, create
 meta(key TEXT PK, value TEXT)   -- schema_version, global rev counter
 ```
 
+- `start_date` is nullable because a plan added via the name dialog has no start until it is edited — the legacy add flow writes `{id, name}` only (`src/pages/meal-plans/index.jsx`, `handleAddDialogSubmit`; §5.3, §7.3: POST `{name}`, PATCH `{name?, startDate?}`), so `MealPlan.startDate` is `string | null` end-to-end (ruling R-1.1-1, 2027-01-01).
 - Meal values become explicit: `null | { "text": "…" } | { "recipeId": "…" }`. Days become an _ordered array_; the separate `day` index goes away.
 - `persons` and `time` stay text when they aren't clean integers; no data loss.
 - WAL and `foreign_keys` on; `STRICT` tables.

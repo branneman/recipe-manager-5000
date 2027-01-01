@@ -132,12 +132,28 @@ describe('meal plan mappers', () => {
     db.close()
   })
 
-  it('fails loudly on a NULL start_date', () => {
+  it('round-trips a null startDate (a plan added via the name dialog has no start until edited)', () => {
+    // Ruling R-1.1-1: start_date is nullable end-to-end — the legacy add
+    // flow writes {id, name} only (spec §5.3/§7.3, §7.2 start_date TEXT
+    // with no NOT NULL), so a spec-legal NULL row must read back as null,
+    // not throw.
+    const db = freshDb()
+    const plan: MealPlan = { ...mealPlan, id: 'mp2', startDate: null }
+    insertMealPlan(db, plan)
+    const raw = db
+      .prepare('SELECT start_date FROM meal_plans WHERE id = ?')
+      .get('mp2')
+    assert.equal(raw?.start_date, null)
+    assert.deepEqual(getMealPlan(db, 'mp2'), plan)
+    db.close()
+  })
+
+  it('fails loudly on a NULL days column (JSON columns stay fail-loudly)', () => {
     const db = freshDb()
     db.prepare(
       'INSERT INTO meal_plans (id, name, start_date, days, rev, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
-    ).run('mp2', 'Broken', null, '[]', 1, '2026-12-31T10:00:00.000Z')
-    assert.throws(() => getMealPlan(db, 'mp2'), /start_date is NULL/)
+    ).run('mp3', 'Broken', '2026-01-05', null, 1, '2026-12-31T10:00:00.000Z')
+    assert.throws(() => getMealPlan(db, 'mp3'), /days is NULL/)
     db.close()
   })
 })

@@ -14,12 +14,16 @@ import type { DatabaseSync } from 'node:sqlite'
 // server only ever sees domain types.
 //
 // Strictness, per the repo's fail-loudly rule: a NULL in a column whose
-// domain type is non-nullable — tags, ingredients, steps, days, start_date —
-// is a data-integrity error and throws, never a silent default. Columns
-// nullable on both sides (persons, time_minutes, notes, source) pass NULL
-// through as null. listRecipes/listMealPlans are unordered — the client
-// sorts (shared/sorting.ts); listShoppingItems is ORDER BY position per
-// spec §7.3.
+// domain type is non-nullable — tags, ingredients, steps, days — is a
+// data-integrity error and throws, never a silent default (the server always
+// writes JSON arrays there; NULL means corruption). start_date is the one
+// exception: it passes NULL through as null because the domain type is
+// nullable too — a plan added via the name dialog has no start until edited
+// (legacy add flow writes {id, name}; spec §5.3/§7.3, §7.2 start_date TEXT
+// with no NOT NULL; ruling R-1.1-1). Columns nullable on both sides
+// (persons, time_minutes, notes, source) pass NULL through as null.
+// listRecipes/listMealPlans are unordered — the client sorts
+// (shared/sorting.ts); listShoppingItems is ORDER BY position per spec §7.3.
 
 export type RecipeRow = {
   id: string
@@ -114,7 +118,7 @@ export function mealPlanFromRow(row: MealPlanRow): MealPlan {
   return {
     id: row.id,
     name: row.name,
-    startDate: nonNull(row.start_date, 'start_date', 'meal_plans', row.id),
+    startDate: row.start_date,
     days: parseJson<Day[]>(row.days, 'days', 'meal_plans', row.id),
     rev: row.rev,
     updatedAt: row.updated_at,
