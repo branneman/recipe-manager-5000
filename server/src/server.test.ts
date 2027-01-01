@@ -349,6 +349,18 @@ describe('tier-2 server: auth, sessions and /api/me', () => {
     assert.equal(json<ErrorBody>(res).error.code, 'validation')
   })
 
+  it('logs in with a differently-cased email (owner decision 2027-01-01)', async () => {
+    const { response, cookie } = await login(
+      server,
+      'Anna@Example.COM',
+      PASSWORD,
+    )
+    assert.equal(response.status, 204)
+    const me = await api(server, 'GET', '/api/me', { cookie })
+    assert.equal(me.status, 200)
+    assert.equal(json<{ email: string }>(me).email, EMAIL)
+  })
+
   it('persists themeMode through PATCH /api/me and validates it', async () => {
     const { cookie } = await login(server, EMAIL, PASSWORD)
     const patched = await api(server, 'PATCH', '/api/me', {

@@ -258,6 +258,26 @@ describe('users add', () => {
       h.cleanup()
     }
   })
+
+  it('stores the email lowercased and refuses a differently-cased duplicate (owner decision 2027-01-01)', async () => {
+    const h = makeHarness({ passwords: ['correct horse', 'another'] })
+    try {
+      const code = await run(['users', 'add', 'Anna@Example.COM'], h.deps)
+      assert.equal(code, 0)
+      assert.match(h.stdout.join('\n'), /created anna@example\.com/)
+      const user = withDb(h, (db) => findByEmail(db, 'anna@example.com'))
+      assert.notEqual(user, null)
+      assert.equal(user?.email, 'anna@example.com')
+      // The lookup is case-insensitive, so the differently-cased duplicate
+      // is refused before any second password prompt.
+      const duplicate = await run(['users', 'add', 'ANNA@example.com'], h.deps)
+      assert.equal(duplicate, 1)
+      assert.match(h.stderr.join('\n'), /already exists/)
+      assert.equal(h.prompts.length, 1)
+    } finally {
+      h.cleanup()
+    }
+  })
 })
 
 describe('users list', () => {

@@ -204,7 +204,15 @@ const runUsers = async (argv: string[], deps: CliDeps): Promise<number> => {
       )
       if (password === null) return 1
       if (subcommand === 'add') {
-        const user = await createUser(db, email, password, deps.now())
+        // Owner decision 2027-01-01: accounts are stored lowercased; the
+        // lookup (findByEmail) is case-insensitive, so the stored form is
+        // the canonical one.
+        const user = await createUser(
+          db,
+          email.toLowerCase(),
+          password,
+          deps.now(),
+        )
         deps.out(`created ${user.email} (${user.id})`)
         return 0
       }

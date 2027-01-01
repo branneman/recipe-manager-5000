@@ -105,12 +105,30 @@ describe('findByEmail', () => {
     db.close()
   })
 
-  it('matches exactly — no case or whitespace normalisation', () => {
+  it('matches a differently-cased query (owner decision 2027-01-01)', () => {
     const db = freshDb()
-    insertUserRow(db, { id: 'u1', email: 'Ann@Example.com' })
-    assert.equal(findByEmail(db, 'ann@example.com'), null)
-    assert.equal(findByEmail(db, ' Ann@Example.com'), null)
-    assert.notEqual(findByEmail(db, 'Ann@Example.com'), null)
+    insertUserRow(db, { id: 'u1', email: 'anna@example.com' })
+    assert.deepEqual(findByEmail(db, 'Anna@Example.COM'), {
+      id: 'u1',
+      email: 'anna@example.com',
+      themeMode: null,
+    })
+    db.close()
+  })
+
+  it('still matches exactly on whitespace — no trimming server-side', () => {
+    const db = freshDb()
+    insertUserRow(db, { id: 'u1', email: 'anna@example.com' })
+    assert.equal(findByEmail(db, ' anna@example.com'), null)
+    assert.equal(findByEmail(db, 'anna@example.com '), null)
+    db.close()
+  })
+
+  it('resolves accounts stored mixed-case before the case-insensitive decision', () => {
+    const db = freshDb()
+    insertUserRow(db, { id: 'u1', email: 'Anna@Example.com' })
+    assert.notEqual(findByEmail(db, 'anna@example.com'), null)
+    assert.notEqual(findByEmail(db, 'ANNA@EXAMPLE.COM'), null)
     db.close()
   })
 })
@@ -140,6 +158,21 @@ describe('verifyLogin', () => {
     )
     assert.equal(wrongPassword, null)
     assert.equal(unknownEmail, null)
+    db.close()
+  })
+
+  it('logs in with a differently-cased email (owner decision 2027-01-01)', async () => {
+    const db = freshDb()
+    const created = await createUser(
+      db,
+      'anna@example.com',
+      'correct horse',
+      NOW,
+    )
+    assert.deepEqual(
+      await verifyLogin(db, 'Anna@Example.COM', 'correct horse'),
+      created,
+    )
     db.close()
   })
 

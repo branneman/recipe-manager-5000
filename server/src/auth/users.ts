@@ -43,17 +43,22 @@ export const userFromRow = (row: UserRow): User => {
   return { id: row.id, email: row.email, themeMode: row.theme_mode }
 }
 
+// Owner decision 2027-01-01 (phase-2 kickoff): login email matching is
+// CASE-INSENSITIVE — the lookup email is lowercased here, and the CLI stores
+// new accounts lowercased, so the stored form is canonical. The column side
+// is lowered too (lower(email)), so accounts created before the decision
+// with a mixed-case stored email keep resolving; the users table is
+// household-sized, so the lost index use is irrelevant. Whitespace is NOT
+// normalised server-side — the client trims before sending.
 const findRowByEmail = (db: DatabaseSync, email: string): UserRow | null => {
-  const row = db.prepare('SELECT * FROM users WHERE email = ?').get(email) as
-    | UserRow
-    | undefined
+  const row = db
+    .prepare('SELECT * FROM users WHERE lower(email) = ?')
+    .get(email.toLowerCase()) as UserRow | undefined
   return row ?? null
 }
 
-// Exact match, no case or whitespace normalisation (interpretation call,
-// flagged in the Task 1.4 report: the spec makes no normalisation rule for
-// emails, and accounts are created through the CLI, so the stored form is
-// the canonical one).
+// Case-insensitive on the email (owner decision 2027-01-01), exact on
+// everything else.
 export const findByEmail = (db: DatabaseSync, email: string): User | null => {
   const row = findRowByEmail(db, email)
   return row === null ? null : userFromRow(row)
