@@ -14,6 +14,10 @@ import { THEME_STORAGE_KEY, nextTheme, resolveTheme } from './theme.ts'
 import type { ThemeMode } from './theme.ts'
 import { useEffect, useState } from 'react'
 
+import { MealPlanEdit } from './pages/meal-plans/edit.tsx'
+import { MealPlanList } from './pages/meal-plans/list.tsx'
+import { MealPlanSelectRecipe } from './pages/meal-plans/select-recipe.tsx'
+import { MealPlanView } from './pages/meal-plans/view.tsx'
 import { RecipeEdit } from './pages/recipes/edit.tsx'
 import { RecipeList } from './pages/recipes/list.tsx'
 import { RecipeView } from './pages/recipes/view.tsx'
@@ -22,8 +26,8 @@ import { ToastHost } from './components/toast.tsx'
 
 // The app shell (spec §8.6): header with nav links, theme toggle and
 // logout; the auth gate; the router outlet below the header. The recipes
-// screens (Task 2.5) are real; the meal-plan and shopping-list routes
-// still render titled placeholders until Tasks 2.6–2.7.
+// screens (Task 2.5) and the meal-plan screens (Task 2.6) are real; the
+// shopping-list route still renders a titled placeholder until Task 2.7.
 //
 // The auth gate is rewired through the data layer (Task 2.4, controller
 // ruling): 'me' is a registry collection and the shell renders login vs app
@@ -82,16 +86,38 @@ const RouteScreen = ({ route }: { readonly route: Route }) => (
   </section>
 )
 
-// The router outlet: the recipes screens are real (Task 2.5); the rest
-// keep their titled placeholders until Tasks 2.6–2.7.
+// The router outlet: the recipes screens (Task 2.5) and the meal-plan
+// screens (Task 2.6) are real; the shopping-list route keeps its titled
+// placeholder until Task 2.7.
+//
+// Every param-carrying screen gets a key derived from the route params
+// (controller-carried item, Task 2.5 review): without it React reuses the
+// mounted screen across navigations that change only the id — navigating
+// edit → edit would show recipe A's form under recipe B's id. The key
+// forces a remount, resetting the screen's form state on an id change.
 const Outlet = ({ route }: { readonly route: Route }) => {
   switch (route.name) {
     case 'recipes':
       return <RecipeList />
     case 'recipe':
-      return <RecipeView id={route.params.id ?? ''} />
+      return <RecipeView key={route.params.id} id={route.params.id ?? ''} />
     case 'recipe-edit':
-      return <RecipeEdit id={route.params.id ?? ''} />
+      return <RecipeEdit key={route.params.id} id={route.params.id ?? ''} />
+    case 'meal-plans':
+      return <MealPlanList />
+    case 'meal-plan':
+      return <MealPlanView key={route.params.id} id={route.params.id ?? ''} />
+    case 'meal-plan-edit':
+      return <MealPlanEdit key={route.params.id} id={route.params.id ?? ''} />
+    case 'meal-plan-select-recipe':
+      return (
+        <MealPlanSelectRecipe
+          key={`${route.params.planId ?? ''}/${route.params.day ?? ''}/${route.params.meal ?? ''}`}
+          planId={route.params.planId ?? ''}
+          day={route.params.day ?? ''}
+          meal={route.params.meal ?? ''}
+        />
+      )
     default:
       return <RouteScreen route={route} />
   }
