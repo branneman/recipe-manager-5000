@@ -4,8 +4,8 @@ import { gzipSync } from 'node:zlib'
 
 // The client's bundle budget, spec §8.7: initial JS ≤ 80 KB gzip, CSS ≤ 8 KB
 // gzip, no web fonts. The JS gate was owner-confirmed at 60 KB on 2027-01-01 and
-// raised to 80 KB by PROVISIONAL controller ruling 2027-01-01, pending owner
-// ratification: the measured React 19.3.1 floor alone is 69,117 B gzip, so 60 KB
+// raised to 80 KB by controller ruling 2027-01-01, ratified by the owner the
+// same evening: the measured React 19.3.1 floor alone is 69,117 B gzip, so 60 KB
 // is infeasible with the confirmed React 19 stack, and spec §8.7 anticipates
 // recalibration once real numbers exist. Zero-dep: node:zlib does the gzip at
 // level 9, the same metric the gate is stated in. Run directly, it measures a

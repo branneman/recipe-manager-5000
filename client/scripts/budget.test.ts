@@ -8,8 +8,8 @@ import { gzipSync } from 'node:zlib'
 
 // Spec §8.7: initial JS ≤ 80 KB gzip, CSS ≤ 8 KB gzip, gzip measured with
 // node:zlib at level 9. The JS gate was owner-confirmed at 60 KB on 2027-01-01
-// and raised to 80 KB by PROVISIONAL controller ruling 2027-01-01, pending owner
-// ratification (the measured React 19.3.1 floor alone is 69,117 B gzip, so 60 KB
+// and raised to 80 KB by controller ruling 2027-01-01, ratified by the owner the
+// same evening (the measured React 19.3.1 floor alone is 69,117 B gzip, so 60 KB
 // is infeasible with the confirmed React 19 stack). The boundary is exact: a size
 // equal to the budget passes, one byte over fails.
 
