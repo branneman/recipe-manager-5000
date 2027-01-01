@@ -1,6 +1,7 @@
-/* Minimal pipeline proof for Task 2.2; the real styles arrive with the screens
-   (Task 2.3+). Brand background #f3eed9 and the system font stack, spec §8.6 —
-   no web fonts. The dark rules prove the boot script's data-theme works. */
+/* The app shell, login screen and theme (Task 2.3). Brand background #f3eed9
+   and the system font stack, spec §8.6 — no web fonts, no inline styles (the
+   CSP allows none). Mobile-first, max width ~600 px. Dark rules key off the
+   boot script's data-theme on <html>. */
 
 :root {
   color-scheme: light dark;
@@ -29,4 +30,105 @@ body {
   max-width: 600px;
   margin: 0 auto;
   padding: 1rem;
+}
+
+a {
+  color: #7c5cbf;
+}
+
+[data-theme='dark'] a {
+  color: #c9b8f0;
+}
+
+button {
+  font: inherit;
+  min-height: 44px;
+  padding: 0.5rem 1rem;
+  border: 1px solid currentcolor;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+:focus-visible {
+  outline: 2px solid #7c5cbf;
+  outline-offset: 2px;
+}
+
+.shell-header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid currentcolor;
+}
+
+.shell-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.shell-nav a {
+  text-decoration: none;
+  padding: 0.25rem 0;
+}
+
+.shell-nav a[aria-current='page'] {
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+.shell-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.shell-footer {
+  margin-top: 2rem;
+  font-size: 0.85rem;
+  opacity: 0.7;
+}
+
+.placeholder {
+  opacity: 0.7;
+}
+
+.login form {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  max-width: 22rem;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.field input {
+  font: inherit;
+  min-height: 44px;
+  padding: 0.5rem;
+  border: 1px solid currentcolor;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+}
+
+[role='alert'] {
+  color: #b3261e;
+}
+
+[data-theme='dark'] [role='alert'] {
+  color: #f2b8b5;
 }
