@@ -31,10 +31,11 @@ import { isCalendarDate } from './dates.ts'
 //   over downstream.
 //
 // Error shape (design choice, ruling 6): { field, message } — field is a
-// dotted/indexed path ('tags[2]', 'ingredients[0].text', 'days[0].dinner');
-// '$' means the whole input is not an object. validateMealValue's paths are
-// relative to the value itself and prefixed 'value' ('value.text'); day
-// meals inside validateMealPlan are prefixed 'days[i].<slot>'.
+// dotted/indexed path ('tags[2]', 'ingredients[0].text'); '$' means the
+// whole input is not an object. validateMealValue's paths are relative to
+// the value itself and prefixed 'value' ('value.text'). (Day-meal paths
+// 'days[i].<slot>' existed when validateMealPlan accepted a days field;
+// since the phase-2 days rejection no plan write carries days.)
 //
 // Limits (interpretation calls, ruling 1 — the spec pins no numbers; §7.3
 // says only "every failure returns 400 with field info"). Chosen
@@ -124,8 +125,8 @@ const checkString = (
 }
 
 // Meal-value problems with paths relative to the value itself ('' = the
-// value as a whole). Shared by validateMealValue (prefix 'value') and
-// validateMealPlan's days (prefix 'days[i].<slot>').
+// value as a whole). Used by validateMealValue (prefix 'value') and by the
+// day-meal PUT route's validator call site.
 const mealValueProblems = (input: unknown): FieldError[] => {
   // null is a valid empty slot (spec §7.2); undefined is not — a missing
   // value is a shape error, fail loudly.
@@ -279,46 +280,6 @@ export const validateRecipe = (input: unknown): FieldError[] => {
   return errors
 }
 
-const checkDays = (errors: FieldError[], value: unknown): void => {
-  if (value === undefined) return
-  if (!Array.isArray(value)) {
-    errors.push({ field: 'days', message: 'must be an array of days' })
-    return
-  }
-  value.forEach((day, index) => {
-    const path = `days[${index}]`
-    if (!isRecord(day)) {
-      errors.push({ field: path, message: 'must be an object' })
-      return
-    }
-    checkString(errors, `${path}.id`, day.id, {
-      required: true,
-      max: ID_MAX,
-      allowNull: false,
-    })
-    for (const slot of ['breakfast', 'lunch', 'dinner'] as const) {
-      // A missing slot is an error, not an implicit null — the domain type
-      // (Day) requires all three keys, null for an empty slot.
-      if (day[slot] === undefined) {
-        errors.push({
-          field: `${path}.${slot}`,
-          message: 'is required (use null for an empty slot)',
-        })
-        continue
-      }
-      for (const problem of mealValueProblems(day[slot])) {
-        errors.push({
-          field:
-            problem.field === ''
-              ? `${path}.${slot}`
-              : `${path}.${slot}.${problem.field}`,
-          message: problem.message,
-        })
-      }
-    }
-  })
-}
-
 /** Options for validateMealPlan (ruling R-1.2-1). */
 export interface ValidateMealPlanOptions {
   /**
@@ -339,7 +300,7 @@ const MEAL_PLAN_NAME_RULE: StringRule = {
 
 /**
  * Validates a meal-plan write payload in one of two modes (ruling R-1.2-1,
- * rev-t12): both modes validate startDate and days identically.
+ * rev-t12).
  * - Full mode (default; options omitted or partial: false) serves
  *   POST /api/meal-plans {name}: name is REQUIRED. startDate accepts null
  *   (ruling R-1.1-1) and otherwise must match the YYYY-MM-DD shape.
@@ -349,9 +310,10 @@ const MEAL_PLAN_NAME_RULE: StringRule = {
  *   '$' is returned. Each present field is validated exactly as in full
  *   mode (same types, limits, shape checks; a present name is still
  *   non-empty, a present startDate still shape-checked).
- * days are validated when present, identically in both modes (defensive;
- * no §7.3 endpoint sends days in a write body, and each day's meals go
- * through the same meal-value rules).
+ * - A `days` field is REJECTED in both modes (phase-2 call, plan author,
+ *   flagged for owner review): days are only ever written through the
+ *   /api/meal-plans/:id/days endpoints, so a write body carrying days
+ *   gets a single 'days' error pointing at those endpoints.
  */
 export const validateMealPlan = (
   input: unknown,
@@ -359,6 +321,20 @@ export const validateMealPlan = (
 ): FieldError[] => {
   if (!isRecord(input)) {
     return [{ field: '$', message: 'must be an object' }]
+  }
+  // Phase-2 call (plan author, flagged for owner review): days are ONLY
+  // ever written through the day endpoints — a POST/PATCH body carrying a
+  // days field is rejected outright, in both modes, with a pointer at those
+  // endpoints. The rejection returns alone (no other field errors) so a
+  // days-only PATCH body gets the pointer, not the at-least-one error.
+  if (input.days !== undefined) {
+    return [
+      {
+        field: 'days',
+        message:
+          'must not be sent in a plan write; write days through POST /api/meal-plans/:id/days, PUT /api/meal-plans/:id/days/:dayId/:meal and DELETE /api/meal-plans/:id/days/:dayId',
+      },
+    ]
   }
   const errors: FieldError[] = []
   if (options?.partial === true) {
@@ -397,7 +373,6 @@ export const validateMealPlan = (
       })
     }
   }
-  checkDays(errors, input.days)
   return errors
 }
 

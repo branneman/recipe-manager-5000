@@ -302,10 +302,9 @@ describe('validateMealPlan()', () => {
     assert.deepStrictEqual(fields(validateMealPlan({ name: ' ' })), ['name'])
   })
 
-  it('accepts days with valid meal values when present', () => {
+  it('rejects a days field in the POST body, pointing at the day endpoints (phase-2 call)', () => {
     const errors = validateMealPlan({
       name: 'Week 1',
-      startDate: '2026-03-29',
       days: [
         {
           id: 'd1',
@@ -315,35 +314,17 @@ describe('validateMealPlan()', () => {
         },
       ],
     })
-    assert.deepStrictEqual(errors, [])
+    assert.deepStrictEqual(fields(errors), ['days'])
+    assert.match(errors[0].message, /\/api\/meal-plans\/:id\/days/)
   })
 
-  it('rejects a day with an invalid meal value, tagged with its path', () => {
-    const errors = validateMealPlan({
-      name: 'Week 1',
-      days: [
-        {
-          id: 'd1',
-          breakfast: null,
-          lunch: null,
-          dinner: { text: 'Soup', recipeId: 'r1' },
-        },
-      ],
-    })
-    assert.deepStrictEqual(fields(errors), ['days[0].dinner'])
-  })
-
-  it('rejects a day with a missing meal slot', () => {
-    const errors = validateMealPlan({
-      name: 'Week 1',
-      days: [{ id: 'd1', breakfast: null, lunch: null }],
-    })
-    assert.deepStrictEqual(fields(errors), ['days[0].dinner'])
-  })
-
-  it('rejects wrong-typed days (not an array)', () => {
+  it('rejects a days field whatever its shape (phase-2 call)', () => {
     assert.deepStrictEqual(
       fields(validateMealPlan({ name: 'Week 1', days: {} })),
+      ['days'],
+    )
+    assert.deepStrictEqual(
+      fields(validateMealPlan({ name: 'Week 1', days: 'nope' })),
       ['days'],
     )
   })
@@ -439,15 +420,25 @@ describe('validateMealPlan() partial mode (PATCH {name?, startDate?})', () => {
     assert.match(errors[0].message, /not a real calendar date/)
   })
 
-  it('validates days when present, identically to full mode', () => {
+  it('rejects a days field in the PATCH body too, pointing at the day endpoints (phase-2 call)', () => {
     const errors = validateMealPlan(
       {
         startDate: '2026-03-29',
-        days: [{ id: 'd1', breakfast: null, lunch: null }],
+        days: [{ id: 'd1', breakfast: null, lunch: null, dinner: null }],
       },
       { partial: true },
     )
-    assert.deepStrictEqual(fields(errors), ['days[0].dinner'])
+    assert.deepStrictEqual(fields(errors), ['days'])
+    assert.match(errors[0].message, /\/api\/meal-plans\/:id\/days/)
+  })
+
+  it('rejects a days-only PATCH body with the days pointer, not the at-least-one error', () => {
+    const errors = validateMealPlan(
+      { days: [{ id: 'd1', breakfast: null, lunch: null, dinner: null }] },
+      { partial: true },
+    )
+    assert.deepStrictEqual(fields(errors), ['days'])
+    assert.match(errors[0].message, /\/api\/meal-plans\/:id\/days/)
   })
 
   it('full mode still rejects name-less input', () => {

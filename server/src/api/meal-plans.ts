@@ -25,7 +25,10 @@ import { randomUUID } from 'node:crypto'
 // ({partial: true}); POST uses full mode (ruling F). Meal puts validate
 // {value} with validateMealValue; a recipeId is NOT checked against the
 // recipes table — dangling references exist in the legacy data (spec §5.2)
-// and the client renders them as free text.
+// and the client renders them as free text. A POST/PATCH body carrying a
+// `days` field is rejected by validateMealPlan (phase-2 call) with a
+// pointer at the day endpoints below — days are only ever written through
+// them.
 
 const MEALS = ['breakfast', 'lunch', 'dinner'] as const
 

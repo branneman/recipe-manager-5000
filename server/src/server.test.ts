@@ -875,6 +875,45 @@ describe('tier-2 server: meal plans (spec §7.3)', () => {
     assert.equal(unknown.status, 404)
   })
 
+  it('rejects a days field in POST and PATCH bodies, pointing at the day endpoints (phase-2 call)', async () => {
+    const days = [
+      { id: 'd1', breakfast: null, lunch: null, dinner: { text: 'Soup' } },
+    ]
+    const post = await api(server, 'POST', '/api/meal-plans', {
+      cookie,
+      body: { name: 'Week 4', days },
+    })
+    assert.equal(post.status, 400)
+    const postError = json<ErrorBody>(post)
+    assert.equal(postError.error.code, 'validation')
+    assert.deepEqual(
+      postError.error.fields?.map((f) => f.field),
+      ['days'],
+    )
+    assert.match(
+      postError.error.fields?.[0]?.message ?? '',
+      /\/api\/meal-plans\/:id\/days/,
+    )
+
+    const plan = json<MealPlan>(
+      await api(server, 'POST', '/api/meal-plans', {
+        cookie,
+        body: { name: 'Week 5' },
+      }),
+    )
+    const patch = await api(server, 'PATCH', `/api/meal-plans/${plan.id}`, {
+      cookie,
+      body: { name: 'Week 5b', days },
+    })
+    assert.equal(patch.status, 400)
+    assert.equal(json<ErrorBody>(patch).error.code, 'validation')
+    // The plan is untouched by the refused write.
+    const fetched = await api(server, 'GET', `/api/meal-plans/${plan.id}`, {
+      cookie,
+    })
+    assert.equal(json<MealPlan>(fetched).name, 'Week 5')
+  })
+
   it('validates meal values and refuses unknown days, slots and plans', async () => {
     const plan = json<MealPlan>(
       await api(server, 'POST', '/api/meal-plans', {
