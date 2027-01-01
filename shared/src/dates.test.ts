@@ -80,6 +80,18 @@ describe('isCurrentPlan()', () => {
     assert.strictEqual(isCurrentPlan(plan, '2022-06-01'), false)
   })
 
+  it('returns false when the plan has no start date (null)', () => {
+    // A plan added via the name dialog has no start until it is edited —
+    // the legacy add flow writes {id, name} only
+    // (src/pages/meal-plans/index.jsx handleAddDialogSubmit; spec §5.3,
+    // §7.3). Such a plan is never current. Legacy behaved the same
+    // accidentally (DateTime.fromISO(undefined) → invalid → all comparisons
+    // false); here it is explicit (ruling R-1.1-1).
+    const plan = { startDate: null, days: days(5) }
+    assert.strictEqual(isCurrentPlan(plan, '2022-06-03'), false)
+    assert.strictEqual(isCurrentPlan(plan, '2026-01-01'), false)
+  })
+
   it('returns true on the first day', () => {
     const plan = { startDate: '2022-06-01', days: days(5) }
     assert.strictEqual(isCurrentPlan(plan, '2022-06-01'), true)

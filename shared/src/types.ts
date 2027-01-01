@@ -51,7 +51,13 @@ export interface Day {
 }
 
 /**
- * Spec §7.2 meal_plans table; startDate is a YYYY-MM-DD calendar date.
+ * Spec §7.2 meal_plans table. startDate is a YYYY-MM-DD calendar date, or
+ * null when the plan has no start yet: a plan added via the name dialog is
+ * written with {id, name} only and gets its start in the edit screen — the
+ * legacy add flow (src/pages/meal-plans/index.jsx handleAddDialogSubmit)
+ * and spec §5.3 ("add (name dialog)"; the start date lives in meal plan
+ * EDIT), §7.3 (POST {name}, PATCH {name?, startDate?}) and §7.2 (start_date
+ * TEXT, no NOT NULL) all agree (ruling R-1.1-1).
  * Carries rev/updatedAt like every collection (spec §7.2: rev INTEGER NOT
  * NULL, updated_at TEXT NOT NULL) — needed by the Task 1.1 row mappers, the
  * If-Match precondition and the client store's stale flag / SSE rev.
@@ -59,7 +65,7 @@ export interface Day {
 export interface MealPlan {
   id: string
   name: string
-  startDate: string
+  startDate: string | null
   days: Day[]
   rev: number
   updatedAt: string

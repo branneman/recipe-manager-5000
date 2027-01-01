@@ -23,25 +23,32 @@ export const addDays = (date: string, days: number): string =>
 /**
  * Minimal plan shape isCurrentPlan needs; the domain MealPlan (types.ts)
  * satisfies it structurally. `today` is injected (house rule: the clock is
- * injected, never read inside pure functions).
+ * injected, never read inside pure functions). startDate is null when the
+ * plan has no start yet (added via the name dialog, not yet edited — see
+ * types.ts).
  */
 export interface PlanDates {
-  startDate: string
+  startDate: string | null
   days: readonly unknown[]
 }
 
 /**
  * Current-plan detection, ported from legacy isCurrentMealPlan
  * (src/util/sorting.js) at calendar-date granularity. A plan with no days is
- * never current; otherwise today is current when it is one of the plan's
- * days: start .. start + days − 1. Legacy compares instants
- * (`now <= from.plus({ days })`) and its test of record (src/util/sorting.test.js,
+ * never current; a plan with no start date is never current either — legacy
+ * behaved the same accidentally (DateTime.fromISO(undefined) yields an
+ * invalid DateTime and every comparison against it is false), here it is
+ * loud and explicit (ruling R-1.1-1). Otherwise today is current when it is
+ * one of the plan's days: start .. start + days − 1. Legacy compares
+ * instants (`now <= from.plus({ days })`) and its test of record (src/util/sorting.test.js,
  * "returns true if mealplan is on its last day") pins the last current DAY as
  * start + days − 1; the single inclusive instant at start+days midnight is not
  * a calendar day of the plan, so the end bound is exclusive at date
  * granularity.
  */
 export const isCurrentPlan = (plan: PlanDates, today: string): boolean => {
+  if (plan.startDate === null) return false
+
   const days = plan.days.length
   if (days < 1) return false
 
