@@ -49,6 +49,19 @@ export const parseEventData = (data: string): ServerEvent | null => {
 export const shouldRefetch = (state: CollectionState<unknown>): boolean =>
   state.status !== 'idle'
 
+/**
+ * The stream-error decision, pure (unit-tested): a failed EventSource —
+ * a network drop, a server restart, or a stream-level 401 that never
+ * passes through request() — revalidates 'me' (debounced) only when 'me'
+ * is loaded and the browser is online. Offline, the 'online' event's full
+ * revalidate covers recovery, and retrying every retry interval would just
+ * spam failed fetches.
+ */
+export const shouldRevalidateOnStreamError = (
+  me: CollectionState<unknown>,
+  onLine: boolean,
+): boolean => onLine && shouldRefetch(me)
+
 /** Injectable timers, so the debounce is tested without real waiting. */
 export type RefetchScheduler = {
   readonly setTimeout: (fn: () => void, ms: number) => unknown
@@ -101,6 +114,11 @@ export type EventHandlers = {
   readonly onEvent: (event: ServerEvent) => void
   /** Visible again or back online: reopen the stream + full revalidate. */
   readonly onRevalidate: () => void
+  /**
+   * The stream failed (connection drop, server restart, or a stream-level
+   * 401 — the one channel that can 401 without passing through request()).
+   */
+  readonly onStreamError: () => void
 }
 
 /**
@@ -124,6 +142,12 @@ export const subscribeToEvents = (handlers: EventHandlers): (() => void) => {
     source.onmessage = (message: MessageEvent<string>) => {
       const event = parseEventData(message.data)
       if (event !== null) handlers.onEvent(event)
+    }
+    // Review fix: stream errors — including stream-level 401s — must not
+    // go unhandled; the handler revalidates 'me' debounced so a revoked
+    // session reaches the global 401 interceptor within one retry interval.
+    source.onerror = () => {
+      handlers.onStreamError()
     }
   }
 

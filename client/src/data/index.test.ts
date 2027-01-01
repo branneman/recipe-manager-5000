@@ -1,5 +1,11 @@
 import { ApiError } from '../api.ts'
-import { clearAllData, registry, request, revalidate } from './index.ts'
+import {
+  clearAllData,
+  handleStreamError,
+  registry,
+  request,
+  revalidate,
+} from './index.ts'
 import { initialCollectionState } from './store.ts'
 import type { Me } from './store.ts'
 import assert from 'node:assert/strict'
@@ -22,12 +28,14 @@ const me: Me = { id: 'u1', email: 'anna@example.com', themeMode: null }
 let server: http.Server
 let base: string
 let meHandler: (res: http.ServerResponse) => void
+let meRequests = 0
 
 const realFetch = globalThis.fetch
 
 before(async () => {
   server = http.createServer((req, res) => {
     if (req.url === '/api/me') {
+      meRequests += 1
       meHandler(res)
       return
     }
@@ -66,6 +74,18 @@ const jsonReply = (
     .end(JSON.stringify(body))
 }
 
+const poll = async (
+  condition: () => boolean,
+  timeoutMs: number,
+): Promise<boolean> => {
+  const started = Date.now()
+  while (Date.now() - started < timeoutMs) {
+    if (condition()) return true
+    await new Promise((resolve) => setTimeout(resolve, 25))
+  }
+  return false
+}
+
 describe('the global 401 interceptor', () => {
   it('a 401 from any call clears every store and rethrows the ApiError', async () => {
     meHandler = (res) => {
@@ -99,6 +119,50 @@ describe('the global 401 interceptor', () => {
     await new Promise((resolve) => setTimeout(resolve, 20)) // the fetch is out
     await clearAllData() // another call's 401 cleared everything meanwhile
     await pending
+    assert.deepEqual(registry.get('me'), initialCollectionState())
+  })
+})
+
+describe('stream error handling', () => {
+  it('a stream error revalidates me debounced and routes a 401 through the interceptor', async () => {
+    // The EventSource never passes through request() — a stream-level 401
+    // must still reach the global interceptor via the debounced revalidate.
+    meHandler = (res) => {
+      jsonReply(res, 401, {
+        error: { code: 'unauthorized', message: 'Authentication required' },
+      })
+    }
+    await clearAllData()
+    registry.applySnapshot('me', me)
+    meRequests = 0
+    handleStreamError()
+    const cleared = await poll(
+      () =>
+        registry.get('me').status === 'idle' &&
+        registry.get('me').data === null,
+      3000,
+    )
+    assert.equal(
+      cleared,
+      true,
+      'the 401 from the revalidate must clear the stores',
+    )
+    assert.equal(
+      meRequests >= 1,
+      true,
+      'the debounced revalidate must fetch /api/me',
+    )
+  })
+
+  it('a stream error does nothing when me is not loaded (logged out)', async () => {
+    await clearAllData()
+    meHandler = (res) => {
+      jsonReply(res, 200, me)
+    }
+    meRequests = 0
+    handleStreamError()
+    await new Promise((resolve) => setTimeout(resolve, 600))
+    assert.equal(meRequests, 0)
     assert.deepEqual(registry.get('me'), initialCollectionState())
   })
 })

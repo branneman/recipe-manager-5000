@@ -3,6 +3,7 @@ import type { ApiOptions } from '../api.ts'
 import {
   createDebouncedRefetch,
   shouldRefetch,
+  shouldRevalidateOnStreamError,
   subscribeToEvents,
 } from './events.ts'
 import { clearCached, getCached, putCached } from './idb.ts'
@@ -37,6 +38,7 @@ export const clearAllData = async (): Promise<void> => {
   epoch += 1
   registry.clearAll()
   debouncedRefetch.cancelAll()
+  streamErrorRefetch.cancelAll()
   await clearCached()
 }
 
@@ -80,6 +82,12 @@ export const revalidate = async <N extends CollectionName>(
     }
     registry.applySnapshot(name, fresh)
     await putCached(name, fresh)
+    // Review fix, defense in depth: a 401 may have landed while the cache
+    // write was in flight — its clear can have been blocked by (or ordered
+    // before) this write. The registry was already cleared by that 401 (the
+    // epoch moved after our snapshot was applied); re-clear the cache so a
+    // pre-clear snapshot cannot resurrect on the next boot.
+    if (startedEpoch !== epoch) await clearCached()
   } catch (error) {
     // Covers the 401 case too: the request wrapper already cleared (epoch
     // moved), so there is nothing left to apply an error to.
@@ -135,6 +143,30 @@ const debouncedRefetch = createDebouncedRefetch((name) => {
   void revalidate(name)
 })
 
+const streamErrorRefetch = createDebouncedRefetch((name) => {
+  void revalidate(name)
+})
+
+/**
+ * An EventSource error — a network drop, a server restart, or a
+ * stream-level 401, the one channel that can 401 without passing through
+ * request() — revalidates 'me' debounced, so a revoked session reaches the
+ * global 401 interceptor and drops to login within one retry interval
+ * instead of lingering on cached data. Wired as the subscription's
+ * onStreamError; exported for the module-level tests.
+ */
+export const handleStreamError = (): void => {
+  if (
+    !shouldRevalidateOnStreamError(
+      registry.get('me'),
+      navigator.onLine !== false,
+    )
+  ) {
+    return
+  }
+  streamErrorRefetch.schedule('me')
+}
+
 let stopEvents: (() => void) | null = null
 
 /**
@@ -156,6 +188,7 @@ export const setEventsActive = (active: boolean): void => {
       onRevalidate: () => {
         void revalidateAll()
       },
+      onStreamError: handleStreamError,
     })
     return
   }
@@ -182,6 +215,9 @@ export const patchMe = async (body: {
   if (updated !== null) {
     registry.applySnapshot('me', updated)
     await putCached('me', updated)
+    // Same defense in depth as revalidate: a 401 during the write must not
+    // leave a pre-clear snapshot in the cache.
+    if (startedEpoch !== epoch) await clearCached()
   }
   return updated
 }

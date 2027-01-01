@@ -2,6 +2,7 @@ import {
   createDebouncedRefetch,
   parseEventData,
   shouldRefetch,
+  shouldRevalidateOnStreamError,
 } from './events.ts'
 import type { RefetchScheduler } from './events.ts'
 import { initialCollectionState } from './store.ts'
@@ -102,6 +103,26 @@ const makeFakeScheduler = () => {
     },
   }
 }
+
+describe('shouldRevalidateOnStreamError', () => {
+  const state = (
+    status: CollectionState<unknown>['status'],
+  ): CollectionState<unknown> => ({ ...initialCollectionState(), status })
+
+  it('revalidates when me is loaded and the browser is online', () => {
+    assert.equal(shouldRevalidateOnStreamError(state('ready'), true), true)
+    assert.equal(shouldRevalidateOnStreamError(state('error'), true), true)
+  })
+
+  it('does not revalidate when me was never loaded (logged out)', () => {
+    assert.equal(shouldRevalidateOnStreamError(state('idle'), true), false)
+  })
+
+  it('does not revalidate offline — the online event covers recovery', () => {
+    assert.equal(shouldRevalidateOnStreamError(state('ready'), false), false)
+    assert.equal(shouldRevalidateOnStreamError(state('idle'), false), false)
+  })
+})
 
 describe('createDebouncedRefetch', () => {
   it('debounces repeated events for one collection into a single refetch', () => {

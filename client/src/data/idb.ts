@@ -7,16 +7,39 @@ import type { CollectionName } from './store.ts'
 // IndexedDB there); verified in the browser end-to-end run and by the
 // on-device spike gate.
 //
-// The cache is best-effort: when IndexedDB is unavailable or blocked
-// (private browsing), reads answer null and writes no-op — the same
-// trade-off app.tsx makes for a blocked localStorage. The network remains
-// the source of truth; client/src forbids console, so the catch is silent
-// by construction and the app keeps working without the cache.
+// Review fix (round 1, Critical): every operation runs through a
+// module-level queue, in enqueue order, so a clear can never INTERLEAVE
+// with a read or write — a clear queued behind a write runs after it, and a
+// write queued behind a clear runs after it (that writer re-checks the
+// epoch after its write and clears again — see index.ts). clearCached also
+// WAITS through onblocked instead of rejecting: a blocked delete now
+// completes when the blocking connections close, instead of being rejected
+// and swallowed while the in-flight write lands post-clear.
+//
+// The cache remains best-effort (ratified): when IndexedDB is unavailable
+// or blocked (private browsing), reads answer null and writes no-op — the
+// same trade-off app.tsx makes for a blocked localStorage. The network
+// remains the source of truth; client/src forbids console, so the catches
+// are silent by construction.
 
 const DB_NAME = 'rm5k'
 const DB_VERSION = 1
 /** Every object store holds exactly one record under this key. */
 const SNAPSHOT_KEY = 'snapshot'
+
+// The serialization queue. Operations run in enqueue order; a rejected
+// operation does not break the chain for the next one, and the caller still
+// sees its own operation's outcome.
+let queue: Promise<void> = Promise.resolve()
+
+const enqueue = <T>(operation: () => Promise<T>): Promise<T> => {
+  const run = queue.then(operation, operation)
+  queue = run.then(
+    () => undefined,
+    () => undefined,
+  )
+  return run
+}
 
 const openDatabase = (): Promise<IDBDatabase> =>
   new Promise((resolve, reject) => {
@@ -37,26 +60,66 @@ const openDatabase = (): Promise<IDBDatabase> =>
     }
   })
 
+const readSnapshot = async <T>(name: CollectionName): Promise<T | null> => {
+  const db = await openDatabase()
+  try {
+    return await new Promise<T | null>((resolve, reject) => {
+      const request = db
+        .transaction(name, 'readonly')
+        .objectStore(name)
+        .get(SNAPSHOT_KEY)
+      request.onsuccess = () => {
+        resolve((request.result as T | undefined) ?? null)
+      }
+      request.onerror = () => {
+        reject(request.error ?? new Error('IndexedDB read failed'))
+      }
+    })
+  } finally {
+    db.close()
+  }
+}
+
+const writeSnapshot = async (
+  name: CollectionName,
+  data: unknown,
+): Promise<void> => {
+  const db = await openDatabase()
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction(name, 'readwrite')
+      transaction.objectStore(name).put(data, SNAPSHOT_KEY)
+      transaction.oncomplete = () => {
+        resolve()
+      }
+      transaction.onerror = () => {
+        reject(transaction.error ?? new Error('IndexedDB write failed'))
+      }
+    })
+  } finally {
+    db.close()
+  }
+}
+
+const deleteDatabase = (): Promise<void> =>
+  new Promise((resolve, reject) => {
+    const request = indexedDB.deleteDatabase(DB_NAME)
+    request.onsuccess = () => {
+      resolve()
+    }
+    request.onerror = () => {
+      reject(request.error ?? new Error('IndexedDB delete failed'))
+    }
+    // Deliberately no onblocked rejection: the request stays pending and
+    // the delete completes when the blocking connections close. Our own
+    // connections always close promptly (every operation closes its db in a
+    // finally); another tab's are short-lived too.
+  })
+
 /** The cached snapshot for a collection, or null when there is none. */
 export const getCached = async <T>(name: CollectionName): Promise<T | null> => {
   try {
-    const db = await openDatabase()
-    try {
-      return await new Promise<T | null>((resolve, reject) => {
-        const request = db
-          .transaction(name, 'readonly')
-          .objectStore(name)
-          .get(SNAPSHOT_KEY)
-        request.onsuccess = () => {
-          resolve((request.result as T | undefined) ?? null)
-        }
-        request.onerror = () => {
-          reject(request.error ?? new Error('IndexedDB read failed'))
-        }
-      })
-    } finally {
-      db.close()
-    }
+    return await enqueue(() => readSnapshot<T>(name))
   } catch {
     return null
   }
@@ -68,45 +131,20 @@ export const putCached = async (
   data: unknown,
 ): Promise<void> => {
   try {
-    const db = await openDatabase()
-    try {
-      await new Promise<void>((resolve, reject) => {
-        const transaction = db.transaction(name, 'readwrite')
-        transaction.objectStore(name).put(data, SNAPSHOT_KEY)
-        transaction.oncomplete = () => {
-          resolve()
-        }
-        transaction.onerror = () => {
-          reject(transaction.error ?? new Error('IndexedDB write failed'))
-        }
-      })
-    } finally {
-      db.close()
-    }
+    await enqueue(() => writeSnapshot(name, data))
   } catch {
-    // Best-effort cache: a failed write costs nothing but the next boot's
-    // instant render.
+    // Best-effort cache (ratified): a failed write costs nothing but the
+    // next boot's instant render.
   }
 }
 
 /** Drops the whole cache (401 / logout): delete the database. */
 export const clearCached = async (): Promise<void> => {
   try {
-    await new Promise<void>((resolve, reject) => {
-      const request = indexedDB.deleteDatabase(DB_NAME)
-      request.onsuccess = () => {
-        resolve()
-      }
-      request.onerror = () => {
-        reject(request.error ?? new Error('IndexedDB delete failed'))
-      }
-      request.onblocked = () => {
-        reject(new Error('IndexedDB delete blocked by an open connection'))
-      }
-    })
+    await enqueue(deleteDatabase)
   } catch {
-    // Nothing is left open on our side (every operation closes its db), so
-    // a blocked delete would mean another tab holds the database open; the
-    // stores are cleared regardless, which is what the 401 path needs.
+    // Best-effort (ratified). The queue plus the writers' post-write epoch
+    // re-check in index.ts is what guarantees the clear; this catch only
+    // covers a genuinely failing delete (e.g. IndexedDB unavailable).
   }
 }
