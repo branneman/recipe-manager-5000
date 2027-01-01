@@ -305,23 +305,63 @@ const checkDays = (errors: FieldError[], value: unknown): void => {
   })
 }
 
+/** Options for validateMealPlan (ruling R-1.2-1). */
+export interface ValidateMealPlanOptions {
+  /**
+   * false (default): full mode — serves POST /api/meal-plans {name}.
+   * true: partial mode — serves PATCH /api/meal-plans/:id {name?, startDate?}.
+   */
+  partial?: boolean
+}
+
+// Full-mode name rule, shared by both modes: a PRESENT name is validated
+// identically in partial mode (required: true also gives the non-empty
+// check for present values; the undefined branch never fires there).
+const MEAL_PLAN_NAME_RULE: StringRule = {
+  required: true,
+  max: NAME_MAX,
+  allowNull: false,
+}
+
 /**
- * Validates a meal-plan write payload (spec §7.3: POST {name}; PATCH
- * {name?, startDate?}). name is required. startDate accepts null (ruling
- * R-1.1-1) and otherwise must match the YYYY-MM-DD shape; days are
- * validated when present (no API endpoint takes days today — this is
- * defensive, and each day's meals go through the same meal-value rules).
+ * Validates a meal-plan write payload in one of two modes (ruling R-1.2-1,
+ * rev-t12): both modes validate startDate and days identically.
+ * - Full mode (default; options omitted or partial: false) serves
+ *   POST /api/meal-plans {name}: name is REQUIRED. startDate accepts null
+ *   (ruling R-1.1-1) and otherwise must match the YYYY-MM-DD shape.
+ * - Partial mode (partial: true) serves PATCH /api/meal-plans/:id
+ *   {name?, startDate?}: name and startDate are BOTH optional, but at
+ *   least one must be present — if neither is, a single error at field
+ *   '$' is returned. Each present field is validated exactly as in full
+ *   mode (same types, limits, shape checks; a present name is still
+ *   non-empty, a present startDate still shape-checked).
+ * days are validated when present, identically in both modes (defensive;
+ * no §7.3 endpoint sends days in a write body, and each day's meals go
+ * through the same meal-value rules).
  */
-export const validateMealPlan = (input: unknown): FieldError[] => {
+export const validateMealPlan = (
+  input: unknown,
+  options?: ValidateMealPlanOptions,
+): FieldError[] => {
   if (!isRecord(input)) {
     return [{ field: '$', message: 'must be an object' }]
   }
   const errors: FieldError[] = []
-  checkString(errors, 'name', input.name, {
-    required: true,
-    max: NAME_MAX,
-    allowNull: false,
-  })
+  if (options?.partial === true) {
+    if (input.name === undefined && input.startDate === undefined) {
+      return [
+        {
+          field: '$',
+          message: 'at least one of name, startDate is required',
+        },
+      ]
+    }
+    if (input.name !== undefined) {
+      checkString(errors, 'name', input.name, MEAL_PLAN_NAME_RULE)
+    }
+  } else {
+    checkString(errors, 'name', input.name, MEAL_PLAN_NAME_RULE)
+  }
   if (input.startDate !== undefined && input.startDate !== null) {
     if (typeof input.startDate !== 'string') {
       errors.push({

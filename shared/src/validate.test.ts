@@ -302,6 +302,106 @@ describe('validateMealPlan()', () => {
   })
 })
 
+// Ruling R-1.2-1 (rev-t12 Critical): PATCH /api/meal-plans/:id takes
+// {name?, startDate?} — both optional, at least one present. Partial mode
+// serves that shape; full mode (default) is unchanged and still serves
+// POST /api/meal-plans {name}.
+describe('validateMealPlan() partial mode (PATCH {name?, startDate?})', () => {
+  it('accepts { startDate } with no name (the PATCH start-date change)', () => {
+    assert.deepStrictEqual(
+      validateMealPlan({ startDate: '2026-03-29' }, { partial: true }),
+      [],
+    )
+  })
+
+  it('accepts { name } with no startDate', () => {
+    assert.deepStrictEqual(
+      validateMealPlan({ name: 'Week' }, { partial: true }),
+      [],
+    )
+  })
+
+  it('accepts both name and startDate', () => {
+    assert.deepStrictEqual(
+      validateMealPlan(
+        { name: 'Week', startDate: '2026-03-29' },
+        { partial: true },
+      ),
+      [],
+    )
+  })
+
+  it('accepts startDate: null (clearing the start) as the one present field', () => {
+    assert.deepStrictEqual(
+      validateMealPlan({ startDate: null }, { partial: true }),
+      [],
+    )
+  })
+
+  it('rejects {} with a single $-level at-least-one error', () => {
+    const errors = validateMealPlan({}, { partial: true })
+    assert.deepStrictEqual(fields(errors), ['$'])
+    assert.match(errors[0].message, /at least one of name, startDate/)
+  })
+
+  it('rejects a wrong-typed name', () => {
+    assert.deepStrictEqual(
+      fields(validateMealPlan({ name: 123 }, { partial: true })),
+      ['name'],
+    )
+  })
+
+  it('rejects an empty name (present fields validate as in full mode)', () => {
+    assert.deepStrictEqual(
+      fields(validateMealPlan({ name: '' }, { partial: true })),
+      ['name'],
+    )
+  })
+
+  it('rejects a bad-shaped startDate', () => {
+    assert.deepStrictEqual(
+      fields(validateMealPlan({ startDate: '29-03-2026' }, { partial: true })),
+      ['startDate'],
+    )
+  })
+
+  it('rejects a wrong-typed startDate', () => {
+    assert.deepStrictEqual(
+      fields(validateMealPlan({ startDate: 20260329 }, { partial: true })),
+      ['startDate'],
+    )
+  })
+
+  it('validates days when present, identically to full mode', () => {
+    const errors = validateMealPlan(
+      {
+        startDate: '2026-03-29',
+        days: [{ id: 'd1', breakfast: null, lunch: null }],
+      },
+      { partial: true },
+    )
+    assert.deepStrictEqual(fields(errors), ['days[0].dinner'])
+  })
+
+  it('full mode still rejects name-less input', () => {
+    assert.deepStrictEqual(
+      fields(validateMealPlan({ startDate: '2026-03-29' })),
+      ['name'],
+    )
+  })
+
+  it('full mode still accepts { name }', () => {
+    assert.deepStrictEqual(validateMealPlan({ name: 'Week' }), [])
+  })
+
+  it('partial: false behaves exactly like full mode', () => {
+    assert.deepStrictEqual(
+      fields(validateMealPlan({ startDate: '2026-03-29' }, { partial: false })),
+      ['name'],
+    )
+  })
+})
+
 describe('validateShoppingItem()', () => {
   it('accepts a valid item', () => {
     assert.deepStrictEqual(validateShoppingItem({ text: 'Milk' }), [])
