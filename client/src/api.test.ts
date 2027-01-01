@@ -129,6 +129,19 @@ describe('api()', () => {
     assert.equal(await api(`${base}/no-content`, { method: 'POST' }), null)
   })
 
+  it('sends Content-Type: application/json on a bodyless mutation (review fix)', () => {
+    // Global constraint: every mutation carries Content-Type: application/json
+    // — conditioned on the METHOD, not on body presence (a bodyless POST like
+    // logout must not depend on which server routes happen to read a body).
+    return api(`${base}/no-content`, { method: 'POST' }).then(() => {
+      const sent = lastRequest()
+      assert.equal(sent.method, 'POST')
+      assert.equal(sent.headers['content-type'], 'application/json')
+      assert.equal(sent.body, '')
+      assert.equal(sent.headers['x-rm5k-api-client'], '1')
+    })
+  })
+
   it('throws a typed ApiError on a 401', async () => {
     const error = await api(`${base}/unauthorized`).then(
       () => null,

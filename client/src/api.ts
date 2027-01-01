@@ -82,10 +82,18 @@ export const api = async <T>(
 ): Promise<T | null> => {
   const method = options.method ?? 'GET'
   const headers: Record<string, string> = { 'X-RM5K-API-Client': '1' }
+  // Global constraint: EVERY mutation carries Content-Type: application/json —
+  // conditioned on the method, not on body presence (review fix round 1: a
+  // bodyless POST like logout must not work only by luck of which server
+  // routes call readBody). GET/HEAD carry none; a body always implies it.
+  const upperMethod = method.toUpperCase()
+  const isMutation = upperMethod !== 'GET' && upperMethod !== 'HEAD'
   let body: string | undefined
   if (options.body !== undefined) {
-    headers['Content-Type'] = 'application/json'
     body = JSON.stringify(options.body)
+  }
+  if (isMutation || body !== undefined) {
+    headers['Content-Type'] = 'application/json'
   }
   if (options.ifMatch !== undefined) {
     headers['If-Match'] = options.ifMatch
