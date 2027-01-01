@@ -32,11 +32,14 @@ export interface PlanDates {
 
 /**
  * Current-plan detection, ported from legacy isCurrentMealPlan
- * (src/util/sorting.js) at calendar-date granularity: a plan with no days is
- * never current; otherwise today is current when it falls within
- * start .. start + days. The legacy comparison is inclusive at both ends
- * (`now >= from && now <= from.plus({ days })`), so the boundary day
- * start + days is still current — preserved exactly, not "fixed".
+ * (src/util/sorting.js) at calendar-date granularity. A plan with no days is
+ * never current; otherwise today is current when it is one of the plan's
+ * days: start .. start + days − 1. Legacy compares instants
+ * (`now <= from.plus({ days })`) and its test of record (src/util/sorting.test.js,
+ * "returns true if mealplan is on its last day") pins the last current DAY as
+ * start + days − 1; the single inclusive instant at start+days midnight is not
+ * a calendar day of the plan, so the end bound is exclusive at date
+ * granularity.
  */
 export const isCurrentPlan = (plan: PlanDates, today: string): boolean => {
   const days = plan.days.length
@@ -46,7 +49,7 @@ export const isCurrentPlan = (plan: PlanDates, today: string): boolean => {
   const to = from + days * MS_PER_DAY
   const t = utcMidnight(today)
 
-  return from <= t && t <= to
+  return from <= t && t < to
 }
 
 /**

@@ -85,22 +85,27 @@ describe('isCurrentPlan()', () => {
     assert.strictEqual(isCurrentPlan(plan, '2022-06-01'), true)
   })
 
-  it('keeps the legacy inclusive boundary: today == start + days is still current', () => {
-    // Legacy isCurrentMealPlan compares `now <= from.plus({ days })`, so the
-    // instant start+days (midnight) is still current; at calendar-date
-    // granularity that boundary day is current. Preserved, not "fixed".
+  it('treats start + days as the first non-current day (last current day is start + days − 1)', () => {
+    // Legacy test of record (src/util/sorting.test.js, "returns true if
+    // mealplan is on its last day"): a 5-day plan from 2022-06-01 has days
+    // 06-01..06-05 and is current through 06-05T23:59:59.999Z. Legacy compares
+    // instants (`now <= from.plus({ days })`); the single inclusive instant at
+    // start+days midnight is not a calendar day of the plan, so at
+    // calendar-date granularity the last current day is start + days − 1.
     const plan = { startDate: '2022-06-01', days: days(5) }
-    assert.strictEqual(isCurrentPlan(plan, '2022-06-06'), true)
+    assert.strictEqual(isCurrentPlan(plan, '2022-06-05'), true)
+    assert.strictEqual(isCurrentPlan(plan, '2022-06-06'), false)
     assert.strictEqual(isCurrentPlan(plan, '2022-06-07'), false)
   })
 
   it('spans a DST switch without off-by-one (start 2026-03-28, 3 days)', () => {
     // Europe/Amsterdam switches to DST on 2026-03-29, inside this plan.
+    // A 3-day plan from 2026-03-28 covers 03-28..03-30 only.
     const plan = { startDate: '2026-03-28', days: days(3) }
     assert.strictEqual(isCurrentPlan(plan, '2026-03-28'), true)
     assert.strictEqual(isCurrentPlan(plan, '2026-03-29'), true)
     assert.strictEqual(isCurrentPlan(plan, '2026-03-30'), true)
-    assert.strictEqual(isCurrentPlan(plan, '2026-03-31'), true)
+    assert.strictEqual(isCurrentPlan(plan, '2026-03-31'), false)
     assert.strictEqual(isCurrentPlan(plan, '2026-04-01'), false)
     assert.strictEqual(isCurrentPlan(plan, '2026-03-27'), false)
   })

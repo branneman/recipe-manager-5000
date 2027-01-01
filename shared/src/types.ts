@@ -50,12 +50,19 @@ export interface Day {
   dinner: MealValue
 }
 
-/** Spec §7.2 meal_plans table; startDate is a YYYY-MM-DD calendar date. */
+/**
+ * Spec §7.2 meal_plans table; startDate is a YYYY-MM-DD calendar date.
+ * Carries rev/updatedAt like every collection (spec §7.2: rev INTEGER NOT
+ * NULL, updated_at TEXT NOT NULL) — needed by the Task 1.1 row mappers, the
+ * If-Match precondition and the client store's stale flag / SSE rev.
+ */
 export interface MealPlan {
   id: string
   name: string
   startDate: string
   days: Day[]
+  rev: number
+  updatedAt: string
 }
 
 /** Spec §7.2 shopping_items table; position is 1..n with no gaps. */
