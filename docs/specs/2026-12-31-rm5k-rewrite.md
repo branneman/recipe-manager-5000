@@ -284,7 +284,7 @@ Every feature in section 5.3, including: recipes list search/tag-filter/multi-se
 
 ### 8.7 Bundle budget
 
-A zero-dep post-build script fails the build on budget breach. The prompt's gate (initial JS ≤ 35 KB gzip) was set for Preact; with React it is recalibrated. **Proposal [call, owner confirms]:** initial JS ≤ 60 KB gzip, CSS ≤ 8 KB gzip, no web fonts — and the script prints the measured sizes on every build so the gate can be tightened once real numbers exist. Icons: a small inline-SVG icon module covering only the icons actually used.
+A zero-dep post-build script fails the build on budget breach. The prompt's gate (initial JS ≤ 35 KB gzip) was set for Preact; with React it is recalibrated. **Proposal [call, owner confirms]:** initial JS ≤ 60 KB gzip, CSS ≤ 8 KB gzip, no web fonts — and the script prints the measured sizes on every build so the gate can be tightened once real numbers exist. **Amended 2027-01-01** (controller ruling, ratified by the owner the same evening): the initial-JS gate is **80 KB gzip** — the measured React 19.3.1 + react-dom floor alone is 69,117 B gzip, so 60 KB was infeasible with the confirmed React 19 stack; CSS stays 8 KB gzip; sizes print on every build so the gate can be tightened once real screens exist. Icons: a small inline-SVG icon module covering only the icons actually used.
 
 ## 9. Android shell (`android/`) — money's approach, wholesale [owner]
 
@@ -396,7 +396,7 @@ Each phase ends with all tests green, committed on its branch, and a short summa
 1. **Users:** which email accounts exist, and the Firebase uid of each (for `--map-uid`)? Needed at phase 5/7, not before.
 2. **Origin:** the public hostname (example: `https://rm5k.bran.name`). Needed for the host declaration, the APK build property and the cutover page; may be committed — only credentials stay out of the repo.
 3. **`applicationId`:** proposal `io.github.branneman.rm5k` — confirm or replace (permanent once installed).
-4. **Bundle gate:** section 8.7's proposal (≤ 60 KB gzip initial JS) — confirm, or set another number now.
+4. **Bundle gate:** **Resolved 2027-01-01** — confirmed, then recalibrated to 80 KB gzip initial JS (CSS 8 KB gzip); see the §8.7 amendment. Expect to revisit once real screens exist (sizes print on every build).
 5. **Session lifetime:** section 7.4's one-year sliding cookie — confirm, or match money's 7 days.
 
 ## 17. Calls made while writing this spec (for review)
