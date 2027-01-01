@@ -1582,6 +1582,38 @@ describe('tier-2 server: login rate limiting (ruling E)', () => {
       await server.close()
     }
   })
+
+  it('shares one limiter window across email case variants (canonical key, review fix)', async () => {
+    // Account resolution is case-insensitive (owner decision 2027-01-01), so
+    // the limiter key must be canonicalized the same way — otherwise each
+    // letter-case variant of the victim email is a fresh 5-attempt window
+    // against the same account, multiplying the guess budget. Whitespace
+    // stays exact: resolution is whitespace-exact too, so whitespace variants
+    // never reach the account.
+    const server = await startServer({
+      seed: { email: 'case@example.com', password: 'right password' },
+    })
+    try {
+      const variants = [
+        'Case@Example.com',
+        'case@EXAMPLE.com',
+        'CASE@example.COM',
+        'case@Example.COM',
+        'Case@example.com',
+      ]
+      for (const [index, email] of variants.entries()) {
+        const res = await login(server, email, 'wrong')
+        assert.equal(res.response.status, 401, `variant ${index}: ${email}`)
+      }
+      // The 6th attempt — any casing, even with the CORRECT password — is
+      // limited: every variant shares the canonical lowercase key.
+      const limited = await login(server, 'cAsE@eXample.COM', 'right password')
+      assert.equal(limited.response.status, 429)
+      assert.equal(json<ErrorBody>(limited.response).error.code, 'rate_limited')
+    } finally {
+      await server.close()
+    }
+  })
 })
 
 describe('tier-2 server: request logging (ruling K)', () => {

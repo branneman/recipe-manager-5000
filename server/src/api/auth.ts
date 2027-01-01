@@ -65,11 +65,18 @@ export const addAuthRoutes = (
       email: string
       password: string
     }
+    // The limiter key is canonicalized exactly like account resolution
+    // (owner decision 2027-01-01: case-insensitive login) — lowercased, NOT
+    // trimmed: resolution is whitespace-exact, so whitespace variants never
+    // reach the account and need no shared window. Without this, each
+    // letter-case variant of the victim email would be a fresh 5-attempt
+    // window against the same account (review finding, fix round 1).
+    const canonicalEmail = email.toLowerCase()
     const forwarded = request.headers['x-forwarded-for']
     const ip = clientIp(
       Array.isArray(forwarded) ? forwarded.join(',') : forwarded,
     )
-    const retryAfter = deps.limiter.retryAfter(ip, email)
+    const retryAfter = deps.limiter.retryAfter(ip, canonicalEmail)
     if (retryAfter !== null) {
       return jsonReply(
         429,
@@ -82,13 +89,13 @@ export const addAuthRoutes = (
         { 'Retry-After': String(retryAfter) },
       )
     }
-    const user = await verifyLogin(deps.db, email, password)
+    const user = await verifyLogin(deps.db, canonicalEmail, password)
     if (user === null) {
-      deps.limiter.failed(ip, email)
+      deps.limiter.failed(ip, canonicalEmail)
       // One generic failure for unknown email and wrong password (spec §7.4).
       throw new ApiError(401, 'invalid_credentials', 'Invalid credentials')
     }
-    deps.limiter.succeeded(ip, email)
+    deps.limiter.succeeded(ip, canonicalEmail)
     const token = createSession(deps.db, user.id, deps.now())
     setRequestUser(request, user)
     return emptyReply(204, { 'Set-Cookie': sessionCookie(token) })
