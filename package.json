@@ -5,7 +5,7 @@
   "homepage": "https://branneman.github.io/recipe-manager-5000/",
   "type": "module",
   "engines": {
-    "node": ">=24.22.1"
+    "node": "24.22.1"
   },
   "workspaces": [
     "shared",
