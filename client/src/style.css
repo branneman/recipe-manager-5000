@@ -77,7 +77,12 @@ button:disabled {
   gap: 1rem;
 }
 
+/* The header nav links keep the >= 44 px touch floor (spec §8.6), like the
+   toolbar and name links below. */
 .shell-nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   text-decoration: none;
   padding: 0.25rem 0;
 }

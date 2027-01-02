@@ -10,9 +10,15 @@ import {
 import { Login } from './login.tsx'
 import { matchRoute, navigate } from './router.ts'
 import type { Route } from './router.ts'
+import {
+  createScrollPositions,
+  rememberScrollPosition,
+} from './scroll-restoration.ts'
+import type { ScrollPositions } from './scroll-restoration.ts'
 import { THEME_STORAGE_KEY, nextTheme, resolveTheme } from './theme.ts'
 import type { ThemeMode } from './theme.ts'
-import { useEffect, useState } from 'react'
+import { useScrollRestoration } from './use-scroll-restoration.ts'
+import { useEffect, useRef, useState } from 'react'
 
 import { MealPlanEdit } from './pages/meal-plans/edit.tsx'
 import { MealPlanList } from './pages/meal-plans/list.tsx'
@@ -109,7 +115,7 @@ const NotFound = ({ path }: { readonly path: string }) => (
   <section>
     <h1>Not found</h1>
     <p role="alert">No screen matches {path}.</p>
-    <p>
+    <div className="toolbar">
       <a
         href="/meal-plans"
         onClick={(event) => {
@@ -119,7 +125,7 @@ const NotFound = ({ path }: { readonly path: string }) => (
       >
         Go to meal plans
       </a>
-    </p>
+    </div>
   </section>
 )
 
@@ -197,6 +203,22 @@ export const App = () => {
   const [path, setPath] = useState(() => window.location.pathname)
   const [theme, setTheme] = useState<ThemeMode>(bootTheme)
 
+  // The scroll-restoration port (Task 2.8 step 1; the legacy
+  // src/components/scroll-restoration/index.jsx is the spec of record):
+  // positions are remembered per pathname for the app's lifetime. The
+  // popstate handler below saves the position being LEFT before React
+  // re-renders the new screen (the DOM swap can clamp scrollY on a shorter
+  // page); useScrollRestoration restores on arrival — retrying while the
+  // page grows, never overriding a user's own scroll. [call — the owner
+  // confirms the behavior in the phase summary]
+  const scrollPositions = useRef<ScrollPositions>(createScrollPositions())
+  // The path the app is currently on, tracked by the popstate handler
+  // itself: every navigation (push via navigate()'s synthetic popstate and
+  // back/forward) flows through it, so the save-on-away always records
+  // under the path being left, even across rapid back-to-back navigations.
+  const currentPathRef = useRef(window.location.pathname)
+  useScrollRestoration(path, scrollPositions.current)
+
   const applyTheme = (mode: ThemeMode): void => {
     document.documentElement.dataset.theme = mode
     try {
@@ -238,10 +260,20 @@ export const App = () => {
   }, [me.data])
 
   // The router outlet re-reads location.pathname on every popstate —
-  // including the synthetic one navigate() dispatches after pushState.
+  // including the synthetic one navigate() dispatches after pushState. The
+  // handler also owns the scroll save-on-away (Task 2.8): the current
+  // scrollY is recorded under the path being left, before setPath re-renders
+  // the new screen.
   useEffect(() => {
     const onPopState = (): void => {
-      setPath(window.location.pathname)
+      rememberScrollPosition(
+        scrollPositions.current,
+        currentPathRef.current,
+        window.scrollY,
+      )
+      const next = window.location.pathname
+      currentPathRef.current = next
+      setPath(next)
     }
     window.addEventListener('popstate', onPopState)
     return () => {
