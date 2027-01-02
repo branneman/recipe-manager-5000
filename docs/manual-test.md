@@ -25,7 +25,7 @@ DB_PATH=/tmp/rm5k-manual.db ./bin/rm5k users add <email>  # prompts for the pass
 Then, every run:
 
 ```
-PORT=8080 DB_PATH=/tmp/rm5k-manual.db STATIC_DIR=client/dist node server/src/main.ts
+PORT=8080 DB_PATH=/tmp/rm5k-manual.db STATIC_DIR=client/dist REVISION=dev node server/src/main.ts
 ```
 
 **Tab 2 — the client build.** A PRODUCTION build — the only mode with a
