@@ -41,8 +41,8 @@ export type MeasuredBudget = BudgetSizes & {
 // The lines a build prints for a measured dist, the gate budgets included so
 // measured is seen against target at a glance.
 export const formatSizes = (measured: MeasuredBudget): string[] => [
-  `initial JS  ${measured.jsBytes} B raw, ${measured.jsGzip} B gzip (reference ${JS_BUDGET_GZIP} B gzip)  ${measured.jsPath}`,
-  `initial CSS ${measured.cssBytes} B raw, ${measured.cssGzip} B gzip (reference ${CSS_BUDGET_GZIP} B gzip)  ${measured.cssPath}`,
+  `initial JS  ${measured.jsBytes} B raw, ${measured.jsGzip} B gzip (budget ${JS_BUDGET_GZIP} B gzip)  ${measured.jsPath}`,
+  `initial CSS ${measured.cssBytes} B raw, ${measured.cssGzip} B gzip (budget ${CSS_BUDGET_GZIP} B gzip)  ${measured.cssPath}`,
 ]
 
 // The gate, spec §8.7 (re-instated as a hard gate 2027-01-02): the breach
