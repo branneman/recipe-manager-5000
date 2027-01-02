@@ -466,6 +466,14 @@ table.recipes a {
   color: inherit;
 }
 
+/* The inline editor's live validation hint (fix round 1): wraps onto its own
+   line inside the flex row; the [role='alert'] rule supplies the error color. */
+.item-hint {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 0.85rem;
+}
+
 .shopping-add {
   display: flex;
   gap: 0.5rem;

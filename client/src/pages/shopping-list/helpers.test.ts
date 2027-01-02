@@ -1,5 +1,6 @@
 import {
   autoScrollStep,
+  decideSave,
   dragTargetPosition,
   idsInOrder,
   movePreview,
@@ -178,6 +179,26 @@ describe('withText()', () => {
     const next = withText(items, 'nope', 'x')
     assert.notEqual(next, items)
     assert.deepEqual(next, items)
+  })
+})
+
+describe('decideSave()', () => {
+  it('sends the trimmed text when it differs from the original', () => {
+    assert.deepEqual(decideSave('  oat milk  ', 'milk'), {
+      kind: 'send',
+      text: 'oat milk',
+    })
+  })
+
+  it('is unchanged when the trimmed text equals the original (no request)', () => {
+    assert.deepEqual(decideSave('milk', 'milk'), { kind: 'unchanged' })
+    assert.deepEqual(decideSave('  milk  ', 'milk'), { kind: 'unchanged' })
+  })
+
+  it('is empty when the text is empty or whitespace after trimming (keep the editor open, show the hint)', () => {
+    assert.deepEqual(decideSave('', 'milk'), { kind: 'empty' })
+    assert.deepEqual(decideSave('   ', 'milk'), { kind: 'empty' })
+    assert.deepEqual(decideSave('\t\n ', 'milk'), { kind: 'empty' })
   })
 })
 

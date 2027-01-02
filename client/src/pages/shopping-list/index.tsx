@@ -4,6 +4,7 @@ import { removeDocs } from '../../data/optimistic.ts'
 import { showToast } from '../../toast.ts'
 import {
   autoScrollStep,
+  decideSave,
   dragTargetPosition,
   idsInOrder,
   movePreview,
@@ -214,24 +215,33 @@ const ShoppingListView = (props: {
 
   const cancelEdit = (): void => setEditingId(null)
 
-  // Blur or Enter saves; an empty-after-trim text saves nothing (the API
-  // rejects it) — the item keeps its previous text.
+  // Blur or Enter saves. The decision is pure (decideSave): an empty-after-
+  // trim text keeps the editor OPEN with the visible validation hint below
+  // and sends nothing — never a silent no-op that swallows the user's edit
+  // (fix round 1, review finding; plan constraint: fail loudly). The server's
+  // 400-on-empty stays as backstop. An unchanged text closes without a
+  // request; a gone item closes (the prune effect covers it too).
   const saveEdit = async (): Promise<void> => {
     const id = editingId
     if (id === null) return
-    const text = editText.trim()
-    setEditingId(null)
     const item = items.find((each) => each.id === id)
-    if (item === undefined || text === '' || text === item.text) return
+    if (item === undefined) {
+      setEditingId(null)
+      return
+    }
+    const decision = decideSave(editText, item.text)
+    if (decision.kind === 'empty') return
+    setEditingId(null)
+    if (decision.kind === 'unchanged') return
     setBusy(true)
     try {
       await optimisticMutation(
         'shopping-list',
-        (data) => withText(data, id, text),
+        (data) => withText(data, id, decision.text),
         () =>
           request<ShoppingItem>(`/api/shopping-list/${id}`, {
             method: 'PATCH',
-            body: { text },
+            body: { text: decision.text },
           }),
       )
     } catch (error) {
@@ -312,23 +322,31 @@ const ShoppingListView = (props: {
                 ↕
               </button>
               {editing ? (
-                <input
-                  ref={editInputRef}
-                  className="item-edit-input"
-                  value={editText}
-                  aria-label={`Edit ${item.text}`}
-                  disabled={busy}
-                  onChange={(event) => setEditText(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') {
-                      event.preventDefault()
-                      void saveEdit()
-                    } else if (event.key === 'Escape') {
-                      event.preventDefault()
-                      cancelEdit()
-                    }
-                  }}
-                />
+                <>
+                  <input
+                    ref={editInputRef}
+                    className="item-edit-input"
+                    value={editText}
+                    aria-label={`Edit ${item.text}`}
+                    aria-invalid={editText.trim() === ''}
+                    disabled={busy}
+                    onChange={(event) => setEditText(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') {
+                        event.preventDefault()
+                        void saveEdit()
+                      } else if (event.key === 'Escape') {
+                        event.preventDefault()
+                        cancelEdit()
+                      }
+                    }}
+                  />
+                  {editText.trim() === '' && (
+                    <p className="item-hint" role="alert">
+                      Item text cannot be empty.
+                    </p>
+                  )}
+                </>
               ) : (
                 <button
                   type="button"

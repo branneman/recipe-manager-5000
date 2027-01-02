@@ -102,6 +102,31 @@ export const withText = (
 ): ShoppingItem[] =>
   items.map((each) => (each.id === id ? { ...each, text } : each))
 
+/** The inline-save decision (fix round 1, review finding): what saveEdit does with the editor's text. */
+export type SaveDecision =
+  | { readonly kind: 'send'; readonly text: string }
+  | { readonly kind: 'unchanged' }
+  | { readonly kind: 'empty' }
+
+/**
+ * Decides what an inline save does with the editor's raw text, given the
+ * item's current text. `send` carries the trimmed text to PATCH; `unchanged`
+ * closes the editor without a request (nothing to write); `empty` — empty or
+ * whitespace after trimming — keeps the editor OPEN with the visible
+ * validation hint and sends nothing: the phase-1 API rejects empty text
+ * (400), and a silent no-op would swallow the user's edit (plan constraint:
+ * no silent error handling — fail loudly). The server 400 stays as backstop.
+ */
+export const decideSave = (
+  rawText: string,
+  originalText: string,
+): SaveDecision => {
+  const text = rawText.trim()
+  if (text === '') return { kind: 'empty' }
+  if (text === originalText) return { kind: 'unchanged' }
+  return { kind: 'send', text }
+}
+
 /** One rendered row's vertical span, for drag hit-testing. */
 export type RowBox = {
   readonly position: number
