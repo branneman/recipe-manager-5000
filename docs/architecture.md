@@ -7,8 +7,11 @@ doc, not only the spec"). The binding functional spec is
 `docs/plans/2027-01-01-rm5k-phase-2-web-app.md`. This document records the
 phase-2 (web app parity) decisions; later phases append their own sections.
 
-**Status:** phase 2 complete on branch `rewrite-phase-2` (2027-01-02). The
-legacy app under `src/` stays intact and building until phase 7.
+**Status:** implementation complete on branch `rewrite-phase-2` (2027-01-02);
+**phase close is pending** the owner manual checklist run
+(`docs/manual-test.md` — desktop Firefox + mobile emulation, every item
+passing) and the final whole-branch review. The legacy app under `src/` stays
+intact and building until phase 7.
 
 ## Client structure (phase 2)
 
@@ -219,6 +222,10 @@ printed next to the measurements: 80 KB JS / 8 KB CSS.
 
 ## Open items for phase 3 and later
 
+- **Owner desktop-Firefox + mobile-emulation pass of `docs/manual-test.md`
+  pending** — phase close is gated on it (every checklist item passing in
+  desktop Firefox and in Firefox responsive design mode; the machine e2e
+  covers headless Firefox only).
 - **Bundle gate re-instatement** (owner): raise vs optimise vs replace, with
   the real measured numbers above; the pure gate function may need re-adding
   to `client/scripts/budget.ts` when the budget returns.
@@ -235,4 +242,7 @@ printed next to the measurements: 80 KB JS / 8 KB CSS.
   (mandatory before cutover).
 - **Deferred minor findings** from the phase-2 task reviews (~30, tracked in
   the phase-2 progress ledger): they go to the final whole-branch review, not
-  to individual tasks.
+  to individual tasks. This includes the accessibility deferrals (controller
+  ruling, Task 2.8 fix round 1: the deferral stands — e.g. line-row inputs
+  with `aria-label` only; the prose-link inline exception is a disclosed owner
+  item in `docs/manual-test.md` §11).
