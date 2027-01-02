@@ -404,10 +404,14 @@ table.recipes a {
 
 /* Links that act as primary navigation (plan names, recipe mentions,
    select-recipe results) keep the >= 44 px touch floor (spec §8.6), like
-   the recipes screens' links; prose links inside free text stay inline. */
+   the recipes screens' links; prose links inside free text stay inline.
+   The meal-table / meal-edit-row selectors exclude .prewrap a (final
+   review, Minor 4): a URL linkified inside a free-text meal value is prose,
+   not a control — as inline-flex with a 44 px floor it became an
+   unbreakable box that could overflow the container on mobile. */
 .plan a,
-.meal-table a,
-.meal-edit-row a,
+.meal-table a:not(.prewrap a),
+.meal-edit-row a:not(.prewrap a),
 .select-recipe-results a {
   display: inline-flex;
   align-items: center;
