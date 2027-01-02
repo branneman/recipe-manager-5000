@@ -9,9 +9,10 @@ import {
   writeOutputs,
 } from './build.ts'
 import type { BuildHashInput, BuiltClient } from './build.ts'
+import { checkBudget, measureBudget } from './scripts/budget.ts'
 import { classifyFetch, isHashedAsset } from './src/sw-core.ts'
 import assert from 'node:assert/strict'
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import {
   mkdir,
@@ -305,6 +306,36 @@ describe('writeOutputs()', () => {
   })
 })
 
+describe('checkBudget() against a synthetic dist', () => {
+  it('flags a synthetic over-budget dist: the gate bites before any real build regresses', async () => {
+    const dist = await mkdtemp(join(tmpdir(), 'rm5k-budget-gate-'))
+    try {
+      await mkdir(join(dist, 'assets'), { recursive: true })
+      // Incompressible enough to stay far over the 128 KB JS budget: random
+      // base64 gzips to roughly its own size.
+      const js = randomBytes(200 * 1024).toString('base64')
+      await writeFile(
+        join(dist, 'index.html'),
+        [
+          '<!doctype html>',
+          '<link rel="stylesheet" href="/assets/main-EFGH6723.css">',
+          '<script type="module" src="/assets/main-IJKL4567.js"></script>',
+        ].join('\n'),
+      )
+      await writeFile(
+        join(dist, 'assets/main-EFGH6723.css'),
+        'body { color: red; }\n',
+      )
+      await writeFile(join(dist, 'assets/main-IJKL4567.js'), js)
+      const lines = checkBudget(await measureBudget(dist))
+      assert.equal(lines.length, 1)
+      assert.match(lines[0] ?? '', /budget breach: initial JS/)
+    } finally {
+      await rm(dist, { recursive: true, force: true })
+    }
+  })
+})
+
 describe('buildClient() — the built dist against the static-serving contract', () => {
   let dist: string
   let built: BuiltClient
@@ -433,11 +464,11 @@ describe('buildClient() — the built dist against the static-serving contract',
   })
 
   it('measures the initial JS and CSS sizes on every build (non-zero, sane)', () => {
-    // The bundle budget gate is suspended per owner directive 2027-01-02
-    // ("Just remove the limit for now, get it done first. Then we will optimise
-    // later."): sizes are measured and printed on every build for the later
-    // optimisation pass, but nothing here asserts a size is within any limit.
-    // The ceilings below are sanity bounds against a pathological build (an
+    // The budget gate is re-instated as a hard gate (owner decision
+    // 2027-01-02, phase-3 kickoff): initial JS ≤ 131,072 B gzip, CSS ≤
+    // 8,192 B gzip, enforced inside buildClient — a breach throws there, so
+    // this build existing at all already proves it is within the gate. The
+    // ceilings below are sanity bounds against a pathological build (an
     // accidental multi-MB dependency), not budget limits.
     const { measured } = built
     assert.ok(measured.jsGzip > 0, 'the initial JS gzip size is measured')
@@ -452,6 +483,12 @@ describe('buildClient() — the built dist against the static-serving contract',
       measured.cssGzip < 256 * 1024,
       `initial CSS ${measured.cssGzip} B gzip is not sane`,
     )
+  })
+
+  it('passes the re-instated budget gate: checkBudget returns no breach lines for the real build', () => {
+    // Owner decision 2027-01-02 (phase-3 kickoff): initial JS ≤ 131,072 B
+    // gzip, CSS ≤ 8,192 B gzip, a hard gate enforced inside buildClient.
+    assert.deepEqual(checkBudget(built.measured), [])
   })
 
   describe('the emitted service worker', () => {

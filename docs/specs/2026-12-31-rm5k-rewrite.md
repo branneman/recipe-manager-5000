@@ -28,7 +28,7 @@ The rewrite moves RM5K to its own backend on the existing host, as a fast PWA wr
 - Bypassing the signed-deploy system: no systemd units, no hand-pulled images, no auto-updater, nothing that moves an image besides the host's deployer.
 - Committing any credential, key or vault material to this public repo.
 - Silent error suppression: every error is handled with a meaningful recovery, or shown to the user and logged. Server errors return a consistent JSON shape `{ error: { code, message } }`.
-- Bundle regrowth towards the MUI/Emotion era: a budget script fails the build (section 8.7). _(Temporarily suspended by owner directive 2027-01-02 — see the suspension note in §8.7.)_
+- Bundle regrowth towards the MUI/Emotion era: a budget script fails the build (section 8.7). _(Suspended 2027-01-02, re-instated the same day as a hard gate at 128 KB JS / 8 KB CSS gzip — see the §8.7 history.)_
 
 ## 3. Constraints
 
@@ -288,6 +288,8 @@ A zero-dep post-build script fails the build on budget breach. The prompt's gate
 
 **Suspended 2027-01-02 (owner directive, chat, verbatim):** "Just remove the limit for now, get it done first. Then we will optimise later." The correct sequence: the 80 KB gate above was **ratified 2027-01-01** (it was never a pre-authorization); the owner then **pre-authorized 96 KB** on 2027-01-02 ahead of the shopping-list screen; and this directive then **removed the limit entirely** — it supersedes both the 80 KB ratification and the 96 KB pre-authorization: the gate no longer fails the build (the §2 anti-goal about a failing budget script is temporarily suspended with it). **Measurement and printing on every build continue unchanged** — the measured sizes are the input to the later optimisation pass, which will re-tighten the gate once real numbers exist.
 
+**Re-instated 2027-01-02 (phase-3 kickoff owner decision — the later decision wins over the same-day suspension):** the gate is back as a **hard gate: initial JS ≤ 128 KB gzip (131,072 B), CSS ≤ 8 KB gzip (8,192 B)**. Rationale: the measured initial JS at phase-3 close is 84,283 B gzip (the React 19 floor alone is 69,117 B), so 128 KB leaves ~45 KB headroom while still catching runaway growth; phases 4–7 add almost no client JS, making this the last natural moment to lock the guard. The pure `checkBudget` function is back in `client/scripts/budget.ts`; the gate is enforced inside `buildClient` (the build fails on breach, after the sizes print); the budget CLI exits 1 on a breach; size measurement and printing on every build stay. This supersedes the suspension above, which itself superseded the 80 KB ratification and the 96 KB pre-authorization.
+
 ## 9. Android shell (`android/`) — money's approach, wholesale [owner]
 
 - **In the APK: Kotlin's standard library, and nothing else.** No AndroidX. `minSdk 34` (money's shell already runs on both target phones; the platform then has every API used, predictive back included), `targetSdk` = latest stable. Gradle wrapper with `distributionSha256Sum`; every artifact pinned in `gradle/verification-metadata.xml`.
@@ -398,7 +400,7 @@ Each phase ends with all tests green, committed on its branch, and a short summa
 1. **Users:** which email accounts exist, and the Firebase uid of each (for `--map-uid`)? Needed at phase 5/7, not before.
 2. **Origin:** the public hostname (example: `https://rm5k.bran.name`). Needed for the host declaration, the APK build property and the cutover page; may be committed — only credentials stay out of the repo.
 3. **`applicationId`:** proposal `io.github.branneman.rm5k` — confirm or replace (permanent once installed).
-4. **Bundle gate:** **Resolved 2027-01-01** — confirmed, then recalibrated to 80 KB gzip initial JS (CSS 8 KB gzip); see the §8.7 amendment. **Suspended 2027-01-02 by owner directive — see the §8.7 suspension note: the gate is NOT currently enforced** (sizes still print on every build). Expect to revisit once real screens exist.
+4. **Bundle gate:** **Resolved 2027-01-01** — confirmed, then recalibrated to 80 KB gzip initial JS (CSS 8 KB gzip); see the §8.7 amendment. Suspended 2027-01-02 by owner directive, then **re-instated the same day (phase-3 kickoff owner decision — the later decision wins) as a hard gate at 128 KB JS / 8 KB CSS gzip — see the §8.7 reinstatement note: the gate IS enforced** (inside `buildClient`; sizes print on every build).
 5. **Session lifetime:** section 7.4's one-year sliding cookie — confirm, or match money's 7 days.
 
 ## 17. Calls made while writing this spec (for review)

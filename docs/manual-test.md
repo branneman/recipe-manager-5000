@@ -39,6 +39,20 @@ Re-run after every client change. (`npm run dev:client` — watch mode — is fo
 UI iteration only: it emits NO `sw.js` and the app registers no service
 worker.)
 
+Two phase-3-close notes on the build:
+
+- **The bundle gate is re-instated as a hard gate** (owner decision
+  2027-01-02): `npm run build:client` FAILS (exit 1) when the initial JS
+  exceeds 128 KB gzip (131,072 B) or the CSS 8 KB gzip (8,192 B) — the
+  measured sizes print before the failure. ✅ MACHINE-UNIT: `checkBudget` and
+  the CLI exit codes are covered by `client/scripts/budget.test.ts`; the real
+  build passing the gate by `client/build.test.ts`.
+- **Editing the manifest or the icons during a WATCH build: RESTART the
+  watch.** Watch mode copies the root files (`manifest.webmanifest`, the
+  icons, the favicon) only once, so the dev dist serves stale copies until
+  restart (from the Task 3.4 review). Production builds re-copy every build;
+  dev mode has no SW.
+
 **Tab 3 — spare.** Kept free for the 426 simulation (section 15d): bump
 `API_MAJOR` in `server/src/server.ts` locally, restart the tab-1 server from
 this tab, and revert the bump afterwards.

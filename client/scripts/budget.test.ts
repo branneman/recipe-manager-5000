@@ -1,4 +1,5 @@
-import { measureBudget } from './budget.ts'
+import { checkBudget, measureBudget } from './budget.ts'
+import type { MeasuredBudget } from './budget.ts'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
@@ -8,18 +9,61 @@ import { join } from 'node:path'
 import { describe, it } from 'node:test'
 import { gzipSync } from 'node:zlib'
 
-// Spec §8.7 reference budgets: initial JS ≤ 80 KB gzip, CSS ≤ 8 KB gzip, gzip
-// measured with node:zlib at level 9. The JS gate was owner-confirmed at 60 KB
-// on 2027-01-01 and raised to 80 KB by controller ruling 2027-01-01, ratified by
-// the owner the same evening (the measured React 19.3.1 floor alone is 69,117 B
-// gzip, so 60 KB is infeasible with the confirmed React 19 stack).
-//
-// **Suspended by owner directive 2027-01-02** (chat, verbatim): "Just remove the
-// limit for now, get it done first. Then we will optimise later." The gate no
-// longer fails the build; measurement and printing on every run stay, because
-// the numbers feed the later optimisation pass. These tests therefore assert
-// measurement correctness only — never that a size is within any limit, and
-// never that a breach fails anything.
+// Spec §8.7 budgets, re-instated as a HARD gate on 2027-01-02 (phase-3
+// kickoff owner decision — the later decision wins over the same-day
+// suspension): initial JS ≤ 128 KB gzip (131,072 B), CSS ≤ 8 KB gzip
+// (8,192 B), gzip measured with node:zlib at level 9. Full history: proposed
+// at 60 KB, raised to 80 KB by controller ruling 2027-01-01 and ratified by
+// the owner the same evening (the measured React 19.3.1 floor alone is
+// 69,117 B gzip, so 60 KB was infeasible with the confirmed React 19 stack),
+// suspended by owner directive 2027-01-02, re-instated at 128 KB the same
+// day. These tests pin the gate: checkBudget returns no breach lines at or
+// under the budgets and breach lines above them, and the CLI exits 1 on a
+// breach (a usage error still exits 2).
+
+const measuredOf = (jsGzip: number, cssGzip: number): MeasuredBudget => ({
+  jsGzip,
+  cssGzip,
+  jsBytes: jsGzip * 2,
+  cssBytes: cssGzip * 2,
+  jsPath: '/assets/main-ABCD2345.js',
+  cssPath: '/assets/main-EFGH6723.css',
+})
+
+describe('checkBudget()', () => {
+  it('returns no breach lines at exactly the budgets: 131,072 B JS / 8,192 B CSS gzip', () => {
+    assert.deepEqual(checkBudget(measuredOf(131072, 8192)), [])
+  })
+
+  it('returns no breach lines under the budgets', () => {
+    assert.deepEqual(checkBudget(measuredOf(84283, 1544)), [])
+  })
+
+  it('returns a breach line when the initial JS is over budget', () => {
+    const lines = checkBudget(measuredOf(131073, 8192))
+    assert.equal(lines.length, 1)
+    assert.match(
+      lines[0] ?? '',
+      /budget breach: initial JS 131073 B gzip exceeds the 131072 B gzip budget/,
+    )
+  })
+
+  it('returns a breach line when the initial CSS is over budget', () => {
+    const lines = checkBudget(measuredOf(131072, 8193))
+    assert.equal(lines.length, 1)
+    assert.match(
+      lines[0] ?? '',
+      /budget breach: initial CSS 8193 B gzip exceeds the 8192 B gzip budget/,
+    )
+  })
+
+  it('returns one breach line per breached budget when both are over', () => {
+    const lines = checkBudget(measuredOf(200000, 9000))
+    assert.equal(lines.length, 2)
+    assert.match(lines[0] ?? '', /budget breach: initial JS/)
+    assert.match(lines[1] ?? '', /budget breach: initial CSS/)
+  })
+})
 
 describe('measureBudget()', () => {
   const withDist = async (
@@ -121,32 +165,43 @@ describe('the budget CLI', () => {
     }
   }
 
-  it('prints the measured sizes and exits zero even far over the reference budget (gate suspended 2027-01-02)', async () => {
+  const writeDist = async (
+    dist: string,
+    js: string,
+    css: string,
+  ): Promise<void> => {
+    await mkdir(join(dist, 'assets'), { recursive: true })
+    await writeFile(
+      join(dist, 'index.html'),
+      [
+        '<!doctype html>',
+        '<link rel="stylesheet" href="/assets/main-EFGH6723.css">',
+        '<script type="module" src="/assets/main-IJKL4567.js"></script>',
+      ].join('\n'),
+    )
+    await writeFile(join(dist, 'assets/main-EFGH6723.css'), css)
+    await writeFile(join(dist, 'assets/main-IJKL4567.js'), js)
+  }
+
+  const runCli = (args: string[]) =>
+    spawnSync(
+      process.execPath,
+      [join(import.meta.dirname, 'budget.ts'), ...args],
+      { encoding: 'utf8' },
+    )
+
+  it('prints the measured sizes and exits 1 on a budget breach (gate re-instated 2027-01-02)', async () => {
     await withDist(async (dist) => {
-      // Incompressible enough to stay far over the 80 KB reference: random
+      // Incompressible enough to stay far over the 128 KB budget: random
       // base64 gzips to roughly its own size.
       const js = randomBytes(200 * 1024).toString('base64')
       const css = 'body { color: red; }\n'
-      await mkdir(join(dist, 'assets'), { recursive: true })
-      await writeFile(
-        join(dist, 'index.html'),
-        [
-          '<!doctype html>',
-          '<link rel="stylesheet" href="/assets/main-EFGH6723.css">',
-          '<script type="module" src="/assets/main-IJKL4567.js"></script>',
-        ].join('\n'),
-      )
-      await writeFile(join(dist, 'assets/main-EFGH6723.css'), css)
-      await writeFile(join(dist, 'assets/main-IJKL4567.js'), js)
-      const run = spawnSync(
-        process.execPath,
-        [join(import.meta.dirname, 'budget.ts'), dist],
-        { encoding: 'utf8' },
-      )
+      await writeDist(dist, js, css)
+      const run = runCli([dist])
       assert.equal(
         run.status,
-        0,
-        `expected exit 0, got ${run.status}; stderr: ${run.stderr}`,
+        1,
+        `expected exit 1, got ${run.status}; stderr: ${run.stderr}`,
       )
       assert.match(run.stdout, /initial JS\s+\d+ B raw, \d+ B gzip/)
       assert.match(run.stdout, /initial CSS\s+\d+ B raw, \d+ B gzip/)
@@ -154,6 +209,30 @@ describe('the budget CLI', () => {
         run.stdout.includes(String(gzipSync(js, { level: 9 }).length)),
         'the printed JS gzip size is the measured one',
       )
+      assert.match(run.stderr, /budget breach: initial JS/)
     })
+  })
+
+  it('prints the measured sizes and exits 0 within the budgets', async () => {
+    await withDist(async (dist) => {
+      const js = 'console.log("hello")\n'.repeat(100)
+      const css = 'body { color: red; }\n'.repeat(100)
+      await writeDist(dist, js, css)
+      const run = runCli([dist])
+      assert.equal(
+        run.status,
+        0,
+        `expected exit 0, got ${run.status}; stderr: ${run.stderr}`,
+      )
+      assert.match(run.stdout, /initial JS\s+\d+ B raw, \d+ B gzip/)
+      assert.match(run.stdout, /initial CSS\s+\d+ B raw, \d+ B gzip/)
+      assert.equal(run.stderr, '')
+    })
+  })
+
+  it('exits 2 on a usage error', () => {
+    const run = runCli([])
+    assert.equal(run.status, 2)
+    assert.match(run.stderr, /usage: node client\/scripts\/budget\.ts/)
   })
 })

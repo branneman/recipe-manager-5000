@@ -1,4 +1,4 @@
-import { formatSizes, measureBudget } from './scripts/budget.ts'
+import { checkBudget, formatSizes, measureBudget } from './scripts/budget.ts'
 import type { MeasuredBudget } from './scripts/budget.ts'
 import { isHashedAsset, isPrecachePath } from './src/sw-core.ts'
 import { build, context, formatMessages } from 'esbuild'
@@ -37,19 +37,20 @@ import {
 // Tasks 3.2 and 3.4).
 // Modeled on money's client/build.ts, adapted per the phase-2 plan: no web fonts
 // (system font stack, spec §8.6), the favicon copied from public/ instead of an
-// esbuild entry, and the spec §8.7 bundle measurement run at the end of every
-// build. The budget gate is suspended per owner directive 2027-01-02 ("Just
-// remove the limit for now, get it done first. Then we will optimise later."):
-// sizes are still measured and printed on every build for the later optimisation
-// pass, but a breach no longer fails the build.
+// esbuild entry, and the spec §8.7 bundle measurement and gate run at the end of
+// every build. Gate history: 60 KB proposed → 80 KB ratified 2027-01-01 →
+// suspended by owner directive 2027-01-02 → re-instated as a HARD gate at
+// 128 KB JS / 8 KB CSS gzip the same day (phase-3 kickoff owner decision, the
+// later decision wins): sizes are measured and printed on every build, and a
+// breach fails the build.
 //
 // Run directly, it builds in production mode:
 //
 //   node client/build.ts <outdir> [--watch]
 //
 // This file runs in Node, so the client tsconfig checks it too. The budget
-// measurement is computed here and returned; printing happens at the command
-// line edge. Per owner directive 2027-01-02 nothing exits non-zero on a breach.
+// measurement is computed here and returned; buildClient prints the sizes and
+// throws on a breach, so the CLI, the tests and CI all fail together.
 
 export type Mode = 'production' | 'development'
 
@@ -483,8 +484,8 @@ const buildOnce = async (options: BuildOptions): Promise<Built> => {
 }
 
 // The bundle measurement, spec §8.7: measured on the written dist, so what is
-// measured is exactly what the server will serve. Gate suspended per owner
-// directive 2027-01-02 — this only measures; nothing fails on a breach.
+// measured is exactly what the server will serve. The gate itself (print, then
+// throw on breach) lives in buildClient below.
 const budgetOf = async (root: string): Promise<Omit<BuiltClient, 'files'>> => {
   const measured = await measureBudget(root)
   return { measured }
@@ -495,8 +496,10 @@ const budgetOf = async (root: string): Promise<Omit<BuiltClient, 'files'>> => {
 // with the precache list (the dist listing so far, minus sw.js and the
 // sourcemaps) and the build hash injected, and measures the bundle over what
 // was written. Fails on any esbuild warning as well as any error. The measured
-// sizes are returned, not judged: the command line edge prints them, and per
-// owner directive 2027-01-02 no breach fails the build.
+// sizes are printed here, then the spec §8.7 gate (re-instated 2027-01-02:
+// initial JS ≤ 131,072 B gzip, CSS ≤ 8,192 B gzip) is enforced — a breach
+// throws, so the CLI, the real-build test and CI (via npm test) all fail
+// together.
 export const buildClient = async (options: {
   outdir: string
   mode: Mode
@@ -519,6 +522,13 @@ export const buildClient = async (options: {
   )
   await writeOutputs(root, worker.outputFiles)
   const budget = await budgetOf(root)
+  for (const line of formatSizes(budget.measured)) console.log(line)
+  const breaches = checkBudget(budget.measured)
+  if (breaches.length > 0) {
+    throw new Error(
+      `the client's bundle is over the spec §8.7 budget:\n${breaches.join('\n')}`,
+    )
+  }
   return { files: await listFiles(root), ...budget }
 }
 
@@ -528,9 +538,10 @@ export const buildClient = async (options: {
 // then index.html, and only then are the files under assets/ that no current
 // output names removed, so a page loaded at any moment finds what it names. A
 // later build's errors and warnings are printed, and the last good build stays
-// in place. The budget sizes are printed after every build; per owner directive
-// 2027-01-02 the gate is suspended — a development bundle is unminified by
-// design and no build fails on size.
+// in place. The budget sizes are printed after every build; the gate itself
+// applies to production builds (buildClient) — a development bundle is
+// unminified by design, so watch mode prints the sizes but never fails on
+// size.
 export const watchClient = async (
   options: { outdir: string },
   onBuilt: (files: string[]) => void,
@@ -649,13 +660,11 @@ if (import.meta.main) {
     process.on('SIGINT', shutdown)
     process.on('SIGTERM', shutdown)
   } else {
-    const { files, measured } = await buildClient({
+    const { files } = await buildClient({
       outdir,
       mode: 'production',
     })
-    for (const line of formatSizes(measured)) console.log(line)
-    // Gate suspended per owner directive 2027-01-02: sizes are printed for the
-    // later optimisation pass; no breach fails the build.
+    // buildClient printed the measured sizes and threw on a budget breach.
     console.log(`client built files=${files.length}`)
   }
 }
