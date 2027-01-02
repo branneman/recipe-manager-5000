@@ -286,7 +286,7 @@ Every feature in section 5.3, including: recipes list search/tag-filter/multi-se
 
 A zero-dep post-build script fails the build on budget breach. The prompt's gate (initial JS ≤ 35 KB gzip) was set for Preact; with React it is recalibrated. **Proposal [call, owner confirms]:** initial JS ≤ 60 KB gzip, CSS ≤ 8 KB gzip, no web fonts — and the script prints the measured sizes on every build so the gate can be tightened once real numbers exist. **Amended 2027-01-01** (controller ruling, ratified by the owner the same evening): the initial-JS gate is **80 KB gzip** — the measured React 19.3.1 + react-dom floor alone is 69,117 B gzip, so 60 KB was infeasible with the confirmed React 19 stack; CSS stays 8 KB gzip; sizes print on every build so the gate can be tightened once real screens exist. Icons: a small inline-SVG icon module covering only the icons actually used.
 
-**Suspended 2027-01-02 (owner directive, chat, verbatim):** "Just remove the limit for now, get it done first. Then we will optimise later." This supersedes the 80 KB pre-authorization above: the gate no longer fails the build (the §2 anti-goal about a failing budget script is temporarily suspended with it). **Measurement and printing on every build continue unchanged** — the measured sizes are the input to the later optimisation pass, which will re-tighten the gate once real numbers exist.
+**Suspended 2027-01-02 (owner directive, chat, verbatim):** "Just remove the limit for now, get it done first. Then we will optimise later." The correct sequence: the 80 KB gate above was **ratified 2027-01-01** (it was never a pre-authorization); the owner then **pre-authorized 96 KB** on 2027-01-02 ahead of the shopping-list screen; and this directive then **removed the limit entirely** — it supersedes both the 80 KB ratification and the 96 KB pre-authorization: the gate no longer fails the build (the §2 anti-goal about a failing budget script is temporarily suspended with it). **Measurement and printing on every build continue unchanged** — the measured sizes are the input to the later optimisation pass, which will re-tighten the gate once real numbers exist.
 
 ## 9. Android shell (`android/`) — money's approach, wholesale [owner]
 
@@ -398,7 +398,7 @@ Each phase ends with all tests green, committed on its branch, and a short summa
 1. **Users:** which email accounts exist, and the Firebase uid of each (for `--map-uid`)? Needed at phase 5/7, not before.
 2. **Origin:** the public hostname (example: `https://rm5k.bran.name`). Needed for the host declaration, the APK build property and the cutover page; may be committed — only credentials stay out of the repo.
 3. **`applicationId`:** proposal `io.github.branneman.rm5k` — confirm or replace (permanent once installed).
-4. **Bundle gate:** **Resolved 2027-01-01** — confirmed, then recalibrated to 80 KB gzip initial JS (CSS 8 KB gzip); see the §8.7 amendment. Expect to revisit once real screens exist (sizes print on every build).
+4. **Bundle gate:** **Resolved 2027-01-01** — confirmed, then recalibrated to 80 KB gzip initial JS (CSS 8 KB gzip); see the §8.7 amendment. **Suspended 2027-01-02 by owner directive — see the §8.7 suspension note: the gate is NOT currently enforced** (sizes still print on every build). Expect to revisit once real screens exist.
 5. **Session lifetime:** section 7.4's one-year sliding cookie — confirm, or match money's 7 days.
 
 ## 17. Calls made while writing this spec (for review)
