@@ -37,7 +37,6 @@
     "@mui/icons-material": "^7.0.1",
     "@mui/material": "^7.0.1",
     "@mui/x-date-pickers": "^8.3.0",
-    "caniuse-lite": "^1.0.30001707",
     "firebase": "^11.5.0",
     "luxon": "^3.6.1",
     "ramda": "^0.30.1",
