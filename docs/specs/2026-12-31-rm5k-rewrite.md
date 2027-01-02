@@ -28,7 +28,7 @@ The rewrite moves RM5K to its own backend on the existing host, as a fast PWA wr
 - Bypassing the signed-deploy system: no systemd units, no hand-pulled images, no auto-updater, nothing that moves an image besides the host's deployer.
 - Committing any credential, key or vault material to this public repo.
 - Silent error suppression: every error is handled with a meaningful recovery, or shown to the user and logged. Server errors return a consistent JSON shape `{ error: { code, message } }`.
-- Bundle regrowth towards the MUI/Emotion era: a budget script fails the build (section 8.7).
+- Bundle regrowth towards the MUI/Emotion era: a budget script fails the build (section 8.7). _(Temporarily suspended by owner directive 2027-01-02 — see the suspension note in §8.7.)_
 
 ## 3. Constraints
 
@@ -285,6 +285,8 @@ Every feature in section 5.3, including: recipes list search/tag-filter/multi-se
 ### 8.7 Bundle budget
 
 A zero-dep post-build script fails the build on budget breach. The prompt's gate (initial JS ≤ 35 KB gzip) was set for Preact; with React it is recalibrated. **Proposal [call, owner confirms]:** initial JS ≤ 60 KB gzip, CSS ≤ 8 KB gzip, no web fonts — and the script prints the measured sizes on every build so the gate can be tightened once real numbers exist. **Amended 2027-01-01** (controller ruling, ratified by the owner the same evening): the initial-JS gate is **80 KB gzip** — the measured React 19.3.1 + react-dom floor alone is 69,117 B gzip, so 60 KB was infeasible with the confirmed React 19 stack; CSS stays 8 KB gzip; sizes print on every build so the gate can be tightened once real screens exist. Icons: a small inline-SVG icon module covering only the icons actually used.
+
+**Suspended 2027-01-02 (owner directive, chat, verbatim):** "Just remove the limit for now, get it done first. Then we will optimise later." This supersedes the 80 KB pre-authorization above: the gate no longer fails the build (the §2 anti-goal about a failing budget script is temporarily suspended with it). **Measurement and printing on every build continue unchanged** — the measured sizes are the input to the later optimisation pass, which will re-tighten the gate once real numbers exist.
 
 ## 9. Android shell (`android/`) — money's approach, wholesale [owner]
 

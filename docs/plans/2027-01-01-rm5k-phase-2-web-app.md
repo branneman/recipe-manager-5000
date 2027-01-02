@@ -17,6 +17,7 @@
 3. Session lifetime: the **1-year sliding cookie is kept** (as implemented in phase 1) — no change.
 4. Spike vehicle: a **throwaway debug APK** (one Activity + WebView loading `http://localhost:8080` via `adb reverse`), built with money's already-downloaded local toolchain, living under `tmp/spike/` (gitignored) — **never committed, never distributed**. **Nord 2T only for now**; the Fairphone (/e/OS) run is deferred and the owner accepts the /e/OS-specific rework risk. Phase-6 manual checks on the Fairphone remain mandatory before cutover.
 5. Execution: **subagent-driven development starts immediately**; the owner is needed only for Task 2.1 Part B (the on-device run).
+6. **Bundle budget gate suspended (owner directive 2027-01-02, supersedes decision 2's enforcement)**: "Just remove the limit for now, get it done first. Then we will optimise later." The gate no longer blocks or fails the build; **size measurement and printing on every build stay**, because the numbers feed the later optimisation pass. The spec §2 anti-goal about a failing budget script is temporarily suspended with it (see spec §8.7).
 
 **Calls made by the plan author (flagged for owner review in the phase summary):**
 

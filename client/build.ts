@@ -1,4 +1,4 @@
-import { checkBudget, formatSizes, measureBudget } from './scripts/budget.ts'
+import { formatSizes, measureBudget } from './scripts/budget.ts'
 import type { MeasuredBudget } from './scripts/budget.ts'
 import { build, context, formatMessages } from 'esbuild'
 import type {
@@ -32,15 +32,19 @@ import {
 // the favicon beside them, and then an index.html that names what it wrote.
 // Modeled on money's client/build.ts, adapted per the phase-2 plan: no web fonts
 // (system font stack, spec §8.6), the favicon copied from public/ instead of an
-// esbuild entry, and the spec §8.7 budget gate run at the end of every build.
+// esbuild entry, and the spec §8.7 bundle measurement run at the end of every
+// build. The budget gate is suspended per owner directive 2027-01-02 ("Just
+// remove the limit for now, get it done first. Then we will optimise later."):
+// sizes are still measured and printed on every build for the later optimisation
+// pass, but a breach no longer fails the build.
 //
 // Run directly, it builds in production mode:
 //
 //   node client/build.ts <outdir> [--watch]
 //
-// This file runs in Node, so the client tsconfig checks it too. The budget check
-// is computed here and returned; printing and the exit code happen at the command
-// line edge, so a caller can never miss a breach silently.
+// This file runs in Node, so the client tsconfig checks it too. The budget
+// measurement is computed here and returned; printing happens at the command
+// line edge. Per owner directive 2027-01-02 nothing exits non-zero on a breach.
 
 export type Mode = 'production' | 'development'
 
@@ -54,7 +58,6 @@ export type IndexAssets = {
 export type BuiltClient = {
   files: string[]
   measured: MeasuredBudget
-  problems: string[]
 }
 
 const CLIENT = import.meta.dirname
@@ -341,17 +344,19 @@ const buildOnce = async (options: BuildOptions): Promise<Built> => {
   return builtOf(result)
 }
 
-// The budget gate, spec §8.7: measured on the written dist, so what is measured
-// is exactly what the server will serve.
+// The bundle measurement, spec §8.7: measured on the written dist, so what is
+// measured is exactly what the server will serve. Gate suspended per owner
+// directive 2027-01-02 — this only measures; nothing fails on a breach.
 const budgetOf = async (root: string): Promise<Omit<BuiltClient, 'files'>> => {
   const measured = await measureBudget(root)
-  return { measured, problems: checkBudget(measured) }
+  return { measured }
 }
 
 // Empties outdir, then writes assets/…, favicon.ico and, last, index.html, then
-// runs the budget gate over what was written. Fails on any esbuild warning as
-// well as any error. The gate's verdict is returned, not thrown: the command
-// line edge prints the sizes and exits non-zero on a breach.
+// measures the bundle over what was written. Fails on any esbuild warning as
+// well as any error. The measured sizes are returned, not judged: the command
+// line edge prints them, and per owner directive 2027-01-02 no breach fails the
+// build.
 export const buildClient = async (options: {
   outdir: string
   mode: Mode
@@ -375,8 +380,9 @@ export const buildClient = async (options: {
 // then index.html, and only then are the files under assets/ that no current
 // output names removed, so a page loaded at any moment finds what it names. A
 // later build's errors and warnings are printed, and the last good build stays
-// in place. The budget sizes are printed after every build; the gate itself
-// governs the production build — a development bundle is unminified by design.
+// in place. The budget sizes are printed after every build; per owner directive
+// 2027-01-02 the gate is suspended — a development bundle is unminified by
+// design and no build fails on size.
 export const watchClient = async (
   options: { outdir: string },
   onBuilt: (files: string[]) => void,
@@ -495,13 +501,13 @@ if (import.meta.main) {
     process.on('SIGINT', shutdown)
     process.on('SIGTERM', shutdown)
   } else {
-    const { files, measured, problems } = await buildClient({
+    const { files, measured } = await buildClient({
       outdir,
       mode: 'production',
     })
     for (const line of formatSizes(measured)) console.log(line)
-    for (const problem of problems) console.error(problem)
-    if (problems.length > 0) process.exit(1)
+    // Gate suspended per owner directive 2027-01-02: sizes are printed for the
+    // later optimisation pass; no breach fails the build.
     console.log(`client built files=${files.length}`)
   }
 }

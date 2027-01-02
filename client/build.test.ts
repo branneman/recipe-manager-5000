@@ -257,9 +257,25 @@ describe('buildClient() — the built dist against the static-serving contract',
     assert.doesNotMatch(html, /\sstyle=/i)
   })
 
-  it('is within the bundle budget (spec §8.7: initial JS ≤ 80 KB gzip, CSS ≤ 8 KB gzip)', () => {
-    assert.ok(built.measured.jsGzip > 0)
-    assert.ok(built.measured.cssGzip > 0)
-    assert.deepEqual(built.problems, [])
+  it('measures the initial JS and CSS sizes on every build (non-zero, sane)', () => {
+    // The bundle budget gate is suspended per owner directive 2027-01-02
+    // ("Just remove the limit for now, get it done first. Then we will optimise
+    // later."): sizes are measured and printed on every build for the later
+    // optimisation pass, but nothing here asserts a size is within any limit.
+    // The ceilings below are sanity bounds against a pathological build (an
+    // accidental multi-MB dependency), not budget limits.
+    const { measured } = built
+    assert.ok(measured.jsGzip > 0, 'the initial JS gzip size is measured')
+    assert.ok(measured.cssGzip > 0, 'the initial CSS gzip size is measured')
+    assert.ok(measured.jsBytes >= measured.jsGzip)
+    assert.ok(measured.cssBytes >= measured.cssGzip)
+    assert.ok(
+      measured.jsGzip < 1024 * 1024,
+      `initial JS ${measured.jsGzip} B gzip is not sane`,
+    )
+    assert.ok(
+      measured.cssGzip < 256 * 1024,
+      `initial CSS ${measured.cssGzip} B gzip is not sane`,
+    )
   })
 })
