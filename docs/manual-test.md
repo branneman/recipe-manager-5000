@@ -1,21 +1,59 @@
-# Manual test checklist — web client (phase 2)
+# Manual test checklist — web client (phases 2–3)
 
 The web client has no browser e2e framework (spec §13): this checklist is the
 verification surface for every spec §5.3 feature, plus the live-sync, conflict
 and edge-case scenarios, the accessibility pass, scroll restoration, a
 mobile-emulation pass and the real-device checks machine e2e cannot cover.
 
-**Environments.** Run the whole checklist in desktop Firefox and in mobile
-emulation (Firefox responsive design mode, a phone-sized viewport), against a
-local server serving the built client:
+## Setup (run once before any checklist item)
+
+Owner request, phase-3 kickoff: an explicit runbook — the terminal tabs, the
+exact commands per tab, and the actions to perform before any checklist item
+can be run. Every command runs under Node 24.22.1 exactly, from the repo root:
 
 ```
-npm run build:client          # builds client/dist (sizes print; gate suspended)
+export NVM_DIR="$HOME/.nvm"; . "$NVM_DIR/nvm.sh"; nvm use 24.22.1
+```
+
+**Tab 1 — the server.** First time only (fresh checkout):
+
+```
+npm ci
+DB_PATH=/tmp/rm5k-manual.db ./bin/rm5k users add <email>  # prompts for the password, no echo
+```
+
+Then, every run:
+
+```
 PORT=8080 DB_PATH=/tmp/rm5k-manual.db STATIC_DIR=client/dist node server/src/main.ts
-./bin/rm5k users add <email>  # prompts for the password, no echo
 ```
 
-Then open `http://localhost:8080` and log in.
+**Tab 2 — the client build.** A PRODUCTION build — the only mode with a
+service worker (see the dev-mode note in section 15):
+
+```
+npm run build:client          # builds client/dist, sw.js included; sizes print
+```
+
+Re-run after every client change. (`npm run dev:client` — watch mode — is for
+UI iteration only: it emits NO `sw.js` and the app registers no service
+worker.)
+
+**Tab 3 — spare.** Kept free for the 426 simulation (section 15d): bump
+`API_MAJOR` in `server/src/server.ts` locally, restart the tab-1 server from
+this tab, and revert the bump afterwards.
+
+**Before any checklist item can be run:**
+
+1. Open `http://localhost:8080` and log in with the tab-1 account.
+2. In devtools → Application → Service Workers, confirm the SW is
+   **activated and controlling** the page (production build only).
+3. Wait for the precache to complete (Application → Cache Storage shows the
+   `rm5k-<hash>` cache filled with the dist listing).
+4. Reload once, so the page is SW-controlled from the start.
+
+Run the whole checklist in desktop Firefox and in mobile emulation (Firefox
+responsive design mode, a phone-sized viewport).
 
 **Status tags.**
 
@@ -274,11 +312,62 @@ WebView behavior — those items are tagged 🔲 MANUAL.
       through screens; external links (linkified URLs, recipe sources) open in the
       default browser, not in the WebView.
 - [ ] 🔲 MANUAL: airplane mode shows last-known data with the visible
-      indicator (API-layer offline is machine-verified in 2.4; the document-level
-      offline reload needs the phase-3 SW).
+      indicator (API-layer offline is machine-verified in 2.4; the
+      document-level offline reload is section 15a below).
 
 ## 14. Deferred Fairphone /e/OS run
 
 - [ ] 🔲 MANUAL: the whole checklist on the Fairphone (/e/OS) — deferred by
       owner decision 2027-01-01 (risk accepted); mandatory before cutover
       (phase 6).
+
+## 15. PWA: offline read mode, update banner, 426 (phase 3, Task 3.3)
+
+**Every scenario in this section requires a PRODUCTION build** (`npm run
+build:client`, the tab-1 server serving `client/dist`). In dev mode
+(`npm run dev:client`) there is **no service worker at all** — watch mode
+emits no `sw.js` and the app registers none, saying so with one explicit
+console line — so no SW scenario (offline launch, update banner, 426) can be
+run against a dev build. This amends the earlier "a controlling SW may serve
+one stale shell" caveat: that situation cannot arise anymore, because dev
+mode never registers a SW.
+
+- [ ] 🔲 MANUAL (a) **Offline launch:** with the app loaded and SW-controlled
+      (Setup steps 2–4), stop the tab-1 server (or go airplane mode) and
+      reload → the last-known data renders (SW precache shell + IndexedDB
+      cache), the header shows the visible **Offline** indicator, and every
+      mutating control is disabled: shell theme toggle + logout; recipes list
+      Add recipe + bulk Delete; recipe view ingredient/step line toggles +
+      Add enabled to shopping list; recipe edit Save & close + the 412
+      "Refetch and re-apply" (the GET-only "Discard and reload" and the local
+      line editors stay enabled); meal-plan list Add meal plan + Delete;
+      meal-plan edit Save + Add a day + Delete day (the meal Select/Change
+      buttons only navigate and stay enabled); select-recipe Select + Set
+      free text + Clear; shopping list Add input + button, inline edit, Delete,
+      move up/down buttons and the drag handle. ✅ MACHINE-UNIT: the offline
+      write refusal (typed `OfflineError` before fetch) and the rollback test.
+- [ ] 🔲 MANUAL (b) **Offline write attempt:** while offline, attempt any
+      mutation — including one whose control cannot be disabled, e.g. a drag
+      already in progress when the network drops → a toast ("… You are
+      offline — this change was not saved.") and NOTHING changes: nothing is
+      queued, no half-applied edit, the optimistic change rolls back
+      completely. ✅ MACHINE-UNIT: `OfflineError` thrown before fetch (the
+      network is never reached) + the `optimisticMutation` rollback test.
+- [ ] 🔲 MANUAL (c) **Update banner:** re-run `npm run build:client` with any
+      client change, then reload the page (the update check fetches the new
+      `sw.js`) → the non-blocking "New version available" banner appears below
+      the header; a mid-edit session is NEVER interrupted (install never
+      skipWaits; a natural controllerchange does not reload); the banner's
+      Reload applies the update. ✅ MACHINE-UNIT: the updatefound → installed
+      → updateAvailable transition and the reload-only-when-requested
+      controllerchange tests.
+- [ ] 🔲 MANUAL (d) **426 simulation:** in tab 3, bump `API_MAJOR` to 2 in
+      `server/src/server.ts` locally, restart the tab-1 server, reload the OLD
+      client → exactly ONE automatic reload, then the blocking "Update
+      required" state holds with its manual Reload button — no reload loop.
+      Revert the bump afterwards. ✅ MACHINE-UNIT: the `shouldAutoReload` loop
+      guard and the once-per-session controllerchange reload tests.
+- [ ] 🔲 MANUAL (e) **Dev-mode caveat (note):** in dev mode there is NO
+      service worker at all — no offline launch, no update banner, no 426
+      auto-reload; all SW scenarios require a PRODUCTION build. The app prints
+      one explicit `console.info` line saying the SW is not registered in dev.

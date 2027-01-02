@@ -1,6 +1,7 @@
 import { useCollection } from '../../data/hooks.ts'
 import { optimisticMutation, request } from '../../data/index.ts'
 import { removeDocs } from '../../data/optimistic.ts'
+import { useOnline } from '../../online.ts'
 import { navigate } from '../../router.ts'
 import { showToast } from '../../toast.ts'
 import {
@@ -40,6 +41,8 @@ export const MealPlanList = () => {
   const [addOpen, setAddOpen] = useState(false)
   const [deleteId, setDeleteId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  // Offline read mode (Task 3.3): add and delete disable while offline.
+  const online = useOnline()
 
   if (state.status === 'error') return <p role="alert">{state.error}</p>
   const plans = state.data
@@ -111,7 +114,7 @@ export const MealPlanList = () => {
             type="button"
             aria-label={`Delete ${plan.name}`}
             onClick={() => setDeleteId(plan.id)}
-            disabled={busy}
+            disabled={busy || !online}
           >
             Delete
           </button>
@@ -131,7 +134,11 @@ export const MealPlanList = () => {
     <section>
       <div className="toolbar">
         <h1>Meal plans</h1>
-        <button type="button" onClick={() => setAddOpen(true)} disabled={busy}>
+        <button
+          type="button"
+          onClick={() => setAddOpen(true)}
+          disabled={busy || !online}
+        >
           Add meal plan
         </button>
       </div>

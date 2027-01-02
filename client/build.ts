@@ -292,7 +292,15 @@ const optionsOf = (
     entryNames: `${ASSETS}/[name]-[hash]`,
     assetNames: `${ASSETS}/[name]-[hash]`,
     jsx: 'automatic',
-    define: { 'process.env.NODE_ENV': JSON.stringify(mode) },
+    define: {
+      'process.env.NODE_ENV': JSON.stringify(mode),
+      // Task 3.3, controller ruling 1: the build mode, so the client can
+      // gate service-worker registration on production builds. A dedicated
+      // define rather than process.env.NODE_ENV: eslint's
+      // no-restricted-globals bars `process` in client/src. Declared for
+      // tsc in client/src/defines.d.ts.
+      __RM5K_MODE__: JSON.stringify(mode),
+    },
     metafile: true,
     write: false,
     logLevel: 'silent',

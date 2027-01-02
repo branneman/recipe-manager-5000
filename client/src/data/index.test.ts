@@ -1,14 +1,19 @@
 import { ApiError } from '../api.ts'
+import { OfflineError } from '../online.ts'
+import { getPwaState } from '../pwa.ts'
 import {
   clearAllData,
   ensureLoaded,
   handleStreamError,
+  optimisticMutation,
   registry,
   request,
   revalidate,
 } from './index.ts'
+import { removeDocs } from './optimistic.ts'
 import { initialCollectionState } from './store.ts'
 import type { Me } from './store.ts'
+import type { Recipe } from '@rm5k/shared/types'
 import assert from 'node:assert/strict'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -85,6 +90,24 @@ const poll = async (
     await new Promise((resolve) => setTimeout(resolve, 25))
   }
   return false
+}
+
+// navigator.onLine stubbing for the offline-refusal tests (Node's navigator
+// carries no onLine; the real descriptor is restored after each use).
+const realNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+
+const stubOnLine = (onLine: boolean): void => {
+  Object.defineProperty(globalThis, 'navigator', {
+    value: { onLine },
+    configurable: true,
+    writable: true,
+  })
+}
+
+const restoreNavigator = (): void => {
+  if (realNavigator !== undefined) {
+    Object.defineProperty(globalThis, 'navigator', realNavigator)
+  }
 }
 
 describe('the global 401 interceptor', () => {
@@ -188,5 +211,113 @@ describe('stream error handling', () => {
     await new Promise((resolve) => setTimeout(resolve, 600))
     assert.equal(meRequests, 0)
     assert.deepEqual(registry.get('me'), initialCollectionState())
+  })
+})
+
+describe('offline write refusal (Task 3.3, spec §8.6)', () => {
+  it('an offline non-GET throws OfflineError before fetch — the network is never reached', async () => {
+    stubOnLine(false)
+    let fetches = 0
+    const shimmed = globalThis.fetch
+    globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+      fetches += 1
+      return shimmed(input, init)
+    }
+    try {
+      const error = await request('/api/me', {
+        method: 'PATCH',
+        body: { themeMode: 'dark' },
+      }).then(
+        () => null,
+        (caught: unknown) => caught,
+      )
+      assert.ok(error instanceof OfflineError)
+      assert.equal(fetches, 0, 'an offline write must never reach fetch')
+    } finally {
+      globalThis.fetch = shimmed
+      restoreNavigator()
+    }
+  })
+
+  it('an offline GET still goes through — offline read mode keeps reading', async () => {
+    stubOnLine(false)
+    meHandler = (res) => {
+      jsonReply(res, 200, me)
+    }
+    try {
+      const fresh = await request<Me>(`${base}/api/me`)
+      assert.deepEqual(fresh, me)
+    } finally {
+      restoreNavigator()
+    }
+  })
+})
+
+describe('the 426 force-update branch (Task 3.3, spec §7.3)', () => {
+  it('a 426 response triggers the force-update handler and rethrows the ApiError', async () => {
+    meHandler = (res) => {
+      jsonReply(res, 426, {
+        error: {
+          code: 'upgrade_required',
+          message: 'The server requires a newer client',
+        },
+      })
+    }
+    const error = await request(`${base}/api/me`).then(
+      () => null,
+      (caught: unknown) => caught,
+    )
+    assert.ok(error instanceof ApiError)
+    assert.equal(error.status, 426)
+    assert.equal(
+      getPwaState().updateRequired,
+      true,
+      'the 426 must reach the PWA force-update handler',
+    )
+  })
+})
+
+describe('optimisticMutation rollback on an offline write (Task 3.3, Review Focus 3)', () => {
+  it('restores the pre-mutation data when the mutation throws OfflineError', async () => {
+    await clearAllData()
+    const before: Recipe[] = [
+      {
+        id: 'r1',
+        name: 'One',
+        persons: null,
+        timeMinutes: null,
+        tags: [],
+        notes: null,
+        source: null,
+        ingredients: [],
+        steps: [],
+        rev: 1,
+        updatedAt: '2027-01-02T00:00:00.000Z',
+      },
+    ]
+    registry.applySnapshot('recipes', before)
+    stubOnLine(false)
+    try {
+      const error = await optimisticMutation(
+        'recipes',
+        (data) => removeDocs(data, ['r1']),
+        () =>
+          request<null>('/api/recipes/delete', {
+            method: 'POST',
+            body: { ids: ['r1'] },
+          }),
+      ).then(
+        () => null,
+        (caught: unknown) => caught,
+      )
+      assert.ok(error instanceof OfflineError)
+      assert.deepEqual(
+        registry.get('recipes').data,
+        before,
+        'the optimistic removal must be rolled back completely',
+      )
+    } finally {
+      restoreNavigator()
+    }
   })
 })

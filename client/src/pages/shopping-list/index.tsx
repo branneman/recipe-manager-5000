@@ -1,6 +1,7 @@
 import { useCollection } from '../../data/hooks.ts'
 import { optimisticMutation, request } from '../../data/index.ts'
 import { removeDocs } from '../../data/optimistic.ts'
+import { useOnline } from '../../online.ts'
 import { showToast } from '../../toast.ts'
 import {
   autoScrollStep,
@@ -68,6 +69,12 @@ const ShoppingListView = (props: {
   const listRef = useRef<HTMLUListElement>(null)
   const editInputRef = useRef<HTMLInputElement>(null)
   const pointerYRef = useRef(0)
+  // Offline read mode (Task 3.3): every mutating control — add, inline
+  // edit, delete, the move buttons and the drag handle — disables while
+  // offline. A drag that STARTED online and drops offline no-ops with a
+  // toast: the order PUT throws the data layer's OfflineError before fetch
+  // and the optimistic reorder rolls back (Review Focus 3).
+  const online = useOnline()
   // The drop/cancel callbacks the window listeners call — synced every
   // render so they always see the latest drag state and items.
   const dropRef = useRef<() => void>(() => {})
@@ -303,7 +310,7 @@ const ShoppingListView = (props: {
                 type="button"
                 className="drag-handle"
                 aria-label={`Drag to reorder ${item.text}`}
-                disabled={busy || dragging}
+                disabled={busy || dragging || !online}
                 onPointerDown={(event) => {
                   if (dragging) return
                   if (event.pointerType === 'mouse' && event.button !== 0) {
@@ -329,7 +336,7 @@ const ShoppingListView = (props: {
                     value={editText}
                     aria-label={`Edit ${item.text}`}
                     aria-invalid={editText.trim() === ''}
-                    disabled={busy}
+                    disabled={busy || !online}
                     onChange={(event) => setEditText(event.target.value)}
                     onKeyDown={(event) => {
                       if (event.key === 'Enter') {
@@ -351,7 +358,7 @@ const ShoppingListView = (props: {
                 <button
                   type="button"
                   className="item-text"
-                  disabled={busy || dragging}
+                  disabled={busy || dragging || !online}
                   onClick={() => startEdit(item)}
                 >
                   {item.text}
@@ -363,7 +370,7 @@ const ShoppingListView = (props: {
                     type="button"
                     className="move-button"
                     aria-label={`Move ${item.text} up`}
-                    disabled={busy || dragging || index === 0}
+                    disabled={busy || dragging || !online || index === 0}
                     onClick={() => move(item.id, 'up')}
                   >
                     ↑
@@ -373,7 +380,10 @@ const ShoppingListView = (props: {
                     className="move-button"
                     aria-label={`Move ${item.text} down`}
                     disabled={
-                      busy || dragging || index === displayed.length - 1
+                      busy ||
+                      dragging ||
+                      !online ||
+                      index === displayed.length - 1
                     }
                     onClick={() => move(item.id, 'down')}
                   >
@@ -385,7 +395,7 @@ const ShoppingListView = (props: {
                 type="button"
                 className="item-delete"
                 aria-label={`Delete ${item.text}`}
-                disabled={busy || dragging}
+                disabled={busy || dragging || !online}
                 onClick={() => void remove(item.id)}
               >
                 Delete
@@ -409,11 +419,14 @@ const ShoppingListView = (props: {
           <input
             id="shopping-add-input"
             value={addText}
-            disabled={busy}
+            disabled={busy || !online}
             onChange={(event) => setAddText(event.target.value)}
           />
         </div>
-        <button type="submit" disabled={busy || addText.trim() === ''}>
+        <button
+          type="submit"
+          disabled={busy || !online || addText.trim() === ''}
+        >
           Add
         </button>
       </form>

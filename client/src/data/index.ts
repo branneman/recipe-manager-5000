@@ -1,5 +1,7 @@
 import { ApiError, api } from '../api.ts'
 import type { ApiOptions } from '../api.ts'
+import { OFFLINE_WRITE_MESSAGE, OfflineError, isOnline } from '../online.ts'
+import { handleForceUpdate } from '../pwa.ts'
 import {
   createDebouncedRefetch,
   shouldRefetch,
@@ -60,18 +62,32 @@ export const clearAllData = async (): Promise<void> => {
 /**
  * The one wrapper every client call goes through. A 401 from any call runs
  * clearAllData() (stores + IndexedDB cache) and rethrows — the shell
- * renders the login screen off the cleared store. Everything else rethrows
+ * renders the login screen off the cleared store. A 426 hands off to the
+ * PWA force-update path (spec §7.3) and rethrows. Everything else rethrows
  * untouched.
+ *
+ * Offline write refusal (spec §8.6): a non-GET/HEAD call made while offline
+ * throws the typed OfflineError BEFORE fetch — nothing is queued, nothing
+ * half-applies (Review Focus 3); the caller's optimistic rollback + toast
+ * machinery handles it unchanged. Reads (GET/HEAD) still go through:
+ * offline read mode keeps reading last-known data.
  */
 export const request = async <T>(
   path: string,
   options: ApiOptions = {},
 ): Promise<T | null> => {
+  const method = (options.method ?? 'GET').toUpperCase()
+  if (method !== 'GET' && method !== 'HEAD' && !isOnline()) {
+    throw new OfflineError(OFFLINE_WRITE_MESSAGE)
+  }
   try {
     return await api<T>(path, options)
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) {
       await clearAllData()
+    }
+    if (error instanceof ApiError && error.status === 426) {
+      handleForceUpdate()
     }
     throw error
   }

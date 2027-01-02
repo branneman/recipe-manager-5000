@@ -1,6 +1,7 @@
 import { useCollection, useDoc } from '../../data/hooks.ts'
 import { optimisticMutation, request } from '../../data/index.ts'
 import { replaceDoc } from '../../data/optimistic.ts'
+import { useOnline } from '../../online.ts'
 import { showToast } from '../../toast.ts'
 import type { IngredientLine, Recipe, ShoppingItem } from '@rm5k/shared/types'
 import { useState } from 'react'
@@ -23,6 +24,9 @@ export const RecipeView = (props: { readonly id: string }) => {
   const state = useCollection('recipes')
   const recipe = useDoc('recipes', props.id)
   const [busy, setBusy] = useState(false)
+  // Offline read mode (Task 3.3): the enabled toggles and the
+  // add-to-shopping-list button disable while offline.
+  const online = useOnline()
 
   if (state.status === 'error') return <p role="alert">{state.error}</p>
   if (state.data === null) return <p className="loading">Loading…</p>
@@ -110,7 +114,7 @@ export const RecipeView = (props: { readonly id: string }) => {
               onClick={() => {
                 void addToShoppingList()
               }}
-              disabled={busy}
+              disabled={busy || !online}
             >
               Add enabled to shopping list
             </button>
@@ -122,6 +126,7 @@ export const RecipeView = (props: { readonly id: string }) => {
                   type="button"
                   className="line"
                   aria-pressed={line.enabled}
+                  disabled={!online}
                   onClick={() => {
                     void toggleLine('ingredients', line)
                   }}
@@ -144,6 +149,7 @@ export const RecipeView = (props: { readonly id: string }) => {
                   type="button"
                   className="line"
                   aria-pressed={line.enabled}
+                  disabled={!online}
                   onClick={() => {
                     void toggleLine('steps', line)
                   }}

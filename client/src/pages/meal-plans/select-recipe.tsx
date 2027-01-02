@@ -1,5 +1,6 @@
 import { useCollection, useDoc } from '../../data/hooks.ts'
 import { optimisticMutation, request } from '../../data/index.ts'
+import { useOnline } from '../../online.ts'
 import { navigate } from '../../router.ts'
 import { showToast } from '../../toast.ts'
 import {
@@ -44,6 +45,9 @@ export const MealPlanSelectRecipe = (props: {
   const [query, setQuery] = useState('')
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
+  // Offline read mode (Task 3.3): every control that PUTs the meal value
+  // (pick, free text, clear) disables while offline; searching stays.
+  const online = useOnline()
 
   if (state.status === 'error') return <p role="alert">{state.error}</p>
   if (state.data === null) return <p className="loading">Loading…</p>
@@ -149,7 +153,7 @@ export const MealPlanSelectRecipe = (props: {
               onClick={() => {
                 void put({ recipeId: recipe.id })
               }}
-              disabled={busy}
+              disabled={busy || !online}
             >
               Select
             </button>
@@ -169,7 +173,7 @@ export const MealPlanSelectRecipe = (props: {
         <button
           type="button"
           onClick={setFreeText}
-          disabled={busy || text.trim() === ''}
+          disabled={busy || !online || text.trim() === ''}
         >
           Set free text
         </button>
@@ -179,7 +183,7 @@ export const MealPlanSelectRecipe = (props: {
             onClick={() => {
               void put(null)
             }}
-            disabled={busy}
+            disabled={busy || !online}
           >
             Clear
           </button>

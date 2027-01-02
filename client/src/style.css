@@ -95,6 +95,31 @@ button:disabled {
 .shell-actions {
   display: flex;
   gap: 0.5rem;
+  align-items: center;
+}
+
+/* The PWA offline indicator and update banner (Task 3.3, spec §8.6).
+   currentcolor throughout, so the dark theme needs no extra rules. */
+
+.offline-indicator {
+  font-size: 0.85rem;
+  padding: 0.25rem 0.75rem;
+  border: 1px solid currentcolor;
+  border-radius: 999px;
+}
+
+.update-banner {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.75rem 0;
+  border-bottom: 1px solid currentcolor;
+}
+
+.update-banner p {
+  margin: 0;
 }
 
 .shell-footer {

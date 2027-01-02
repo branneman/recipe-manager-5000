@@ -8,6 +8,8 @@ import {
   setEventsActive,
 } from './data/index.ts'
 import { Login } from './login.tsx'
+import { useOnline } from './online.ts'
+import { getPwaState, requestUpdate, subscribePwa } from './pwa.ts'
 import { matchRoute, navigate } from './router.ts'
 import type { Route } from './router.ts'
 import {
@@ -18,7 +20,7 @@ import type { ScrollPositions } from './scroll-restoration.ts'
 import { THEME_STORAGE_KEY, nextTheme, resolveTheme } from './theme.ts'
 import type { ThemeMode } from './theme.ts'
 import { useScrollRestoration } from './use-scroll-restoration.ts'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 
 import { MealPlanEdit } from './pages/meal-plans/edit.tsx'
 import { MealPlanList } from './pages/meal-plans/list.tsx'
@@ -129,18 +131,37 @@ const NotFound = ({ path }: { readonly path: string }) => (
   </section>
 )
 
+// The 426 force-update blocking state (spec §7.3, Task 3.3): the server
+// requires a newer client major. Rendered INSTEAD of the shell — the 426
+// path owns forcing the new shell. After the tab session's one guarded
+// automatic reload this state holds, with a manual Reload button.
+const UpdateRequired = () => (
+  <main className="login">
+    <h1>Update required</h1>
+    <p role="alert">A new version of RM5K is required. Reload to continue.</p>
+    <button type="button" onClick={() => location.reload()}>
+      Reload
+    </button>
+  </main>
+)
+
 // The authenticated shell. Consumes the user/theme contexts (the first
 // consumers — the recipes screens follow the same hooks) and renders the
-// toast host once for the whole app.
+// toast host once for the whole app. Offline read mode (spec §8.6, Task
+// 3.3): a visible Offline indicator while offline, the mutating shell
+// controls (theme toggle, logout) disabled, and — below the header — the
+// non-blocking update banner when a new version is waiting.
 const Shell = (props: {
   readonly path: string
   readonly route: Route | null
   readonly shellError: string | null
   readonly meError: string | null
+  readonly updateAvailable: boolean
   readonly onLogout: () => void
 }) => {
   const user = useUser()
   const { theme, toggleTheme } = useTheme()
+  const online = useOnline()
   const navLink = (to: string, label: string) => (
     <a
       href={to}
@@ -163,18 +184,32 @@ const Shell = (props: {
           {navLink('/shopping-list', 'Shopping list')}
         </nav>
         <div className="shell-actions">
+          {!online && (
+            <span className="offline-indicator" role="status">
+              Offline
+            </span>
+          )}
           <button
             type="button"
             onClick={toggleTheme}
+            disabled={!online}
             aria-label={`Switch to the ${nextTheme(theme)} theme`}
           >
             {theme === 'light' ? 'Dark' : 'Light'} theme
           </button>
-          <button type="button" onClick={props.onLogout}>
+          <button type="button" onClick={props.onLogout} disabled={!online}>
             Log out
           </button>
         </div>
       </header>
+      {props.updateAvailable && (
+        <div className="update-banner" role="status">
+          <p>New version available</p>
+          <button type="button" onClick={() => requestUpdate()}>
+            Reload
+          </button>
+        </div>
+      )}
       {props.shellError !== null && <p role="alert">{props.shellError}</p>}
       {props.meError !== null && (
         <p role="status">Couldn’t refresh — showing last-known data.</p>
@@ -196,6 +231,9 @@ const Shell = (props: {
 
 export const App = () => {
   const me = useCollection('me')
+  // The PWA state (Task 3.3): the update banner and the 426 blocking state
+  // render off this single subscribe-able snapshot.
+  const pwa = useSyncExternalStore(subscribePwa, getPwaState)
   // Distinguishes the first boot's loading moment from a cleared
   // (logged-out) store — the store itself holds all user data.
   const [bootSettled, setBootSettled] = useState(false)
@@ -302,6 +340,10 @@ export const App = () => {
   }
 
   const user = me.data
+  // The 426 force-update path owns the screen (spec §7.3): the blocking
+  // state renders instead of the shell — and instead of the login screen,
+  // since a 426 can arrive from any call, login included.
+  if (pwa.updateRequired) return <UpdateRequired />
   if (user !== null) {
     return (
       <UserContext.Provider value={user}>
@@ -311,6 +353,7 @@ export const App = () => {
             route={matchRoute(path)}
             shellError={shellError}
             meError={me.error}
+            updateAvailable={pwa.updateAvailable}
             onLogout={() => {
               void logout()
             }}

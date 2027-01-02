@@ -1,5 +1,6 @@
 import { useCollection, useDoc } from '../../data/hooks.ts'
 import { optimisticMutation, request } from '../../data/index.ts'
+import { useOnline } from '../../online.ts'
 import { navigate } from '../../router.ts'
 import { showToast } from '../../toast.ts'
 import {
@@ -51,6 +52,11 @@ export const MealPlanEdit = (props: { readonly id: string }) => {
   const [error, setError] = useState<string | null>(null)
   const [deleteDayId, setDeleteDayId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  // Offline read mode (Task 3.3): Save, Add a day and Delete day disable
+  // while offline. The meal Select/Change buttons only navigate to the
+  // select-recipe screen (a read); the PUTs they lead to are disabled
+  // there, so these stay enabled and offline read mode keeps working.
+  const online = useOnline()
 
   // Initialize the form once the plan loads — and never clobber a dirty
   // form afterwards: an SSE revalidate landing mid-edit must not overwrite
@@ -213,7 +219,7 @@ export const MealPlanEdit = (props: { readonly id: string }) => {
             }
           />
         </div>
-        <button type="submit" disabled={busy}>
+        <button type="submit" disabled={busy || !online}>
           Save
         </button>
       </form>
@@ -226,7 +232,7 @@ export const MealPlanEdit = (props: { readonly id: string }) => {
               type="button"
               aria-label={`Delete day ${index + 1}`}
               onClick={() => setDeleteDayId(day.id)}
-              disabled={busy}
+              disabled={busy || !online}
             >
               Delete day
             </button>
@@ -266,7 +272,7 @@ export const MealPlanEdit = (props: { readonly id: string }) => {
           onClick={() => {
             void addDay()
           }}
-          disabled={busy}
+          disabled={busy || !online}
         >
           Add a day
         </button>

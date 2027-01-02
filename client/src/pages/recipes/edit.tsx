@@ -1,6 +1,7 @@
 import { useCollection, useDoc } from '../../data/hooks.ts'
 import { applyDoc, optimisticMutation, request } from '../../data/index.ts'
 import { parseTagsInput, trimmedOrNull } from '../../forms.ts'
+import { useOnline } from '../../online.ts'
 import { navigate } from '../../router.ts'
 import { showToast } from '../../toast.ts'
 import { decideSaveError, mergeLines } from './helpers.ts'
@@ -85,6 +86,10 @@ export const RecipeEdit = (props: { readonly id: string }) => {
   const [base, setBase] = useState<Recipe | null>(null)
   const [saveError, setSaveError] = useState<SaveErrorDecision | null>(null)
   const [busy, setBusy] = useState(false)
+  // Offline read mode (Task 3.3): Save and the 412 re-apply (a PUT) disable
+  // while offline. "Discard my changes and reload" only GETs, and the line
+  // add/remove buttons only edit local form state, so they stay enabled.
+  const online = useOnline()
 
   // Initialize the form once the recipe loads — and never clobber a dirty
   // form afterwards: the 412 refetch updates the store underneath the
@@ -235,7 +240,7 @@ export const RecipeEdit = (props: { readonly id: string }) => {
           </p>
           <button
             type="button"
-            disabled={busy}
+            disabled={busy || !online}
             onClick={() => {
               void refetchAndReapply()
             }}
@@ -336,7 +341,7 @@ export const RecipeEdit = (props: { readonly id: string }) => {
           />
         </div>
 
-        <button type="submit" disabled={busy}>
+        <button type="submit" disabled={busy || !online}>
           Save &amp; close
         </button>
       </form>

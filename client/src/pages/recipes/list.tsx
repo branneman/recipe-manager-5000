@@ -1,6 +1,7 @@
 import { useCollection } from '../../data/hooks.ts'
 import { optimisticMutation, request } from '../../data/index.ts'
 import { removeDocs } from '../../data/optimistic.ts'
+import { useOnline } from '../../online.ts'
 import { navigate } from '../../router.ts'
 import { showToast } from '../../toast.ts'
 import {
@@ -41,6 +42,9 @@ export const RecipeList = () => {
   const [addOpen, setAddOpen] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [busy, setBusy] = useState(false)
+  // Offline read mode (Task 3.3): the mutating controls disable while
+  // offline; the data layer's pre-fetch refusal backstops any race.
+  const online = useOnline()
 
   useEffect(() => {
     saveRecipesListUiState(sessionStorage, ui)
@@ -118,7 +122,7 @@ export const RecipeList = () => {
             <button
               type="button"
               onClick={() => setAddOpen(true)}
-              disabled={busy}
+              disabled={busy || !online}
             >
               Add recipe
             </button>
@@ -143,7 +147,7 @@ export const RecipeList = () => {
             <button
               type="button"
               onClick={() => setConfirmOpen(true)}
-              disabled={busy}
+              disabled={busy || !online}
             >
               Delete
             </button>
