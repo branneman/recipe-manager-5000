@@ -28,6 +28,12 @@ export class FakeBroadcastChannel {
   readonly listeners = new Set<MessageListener>()
   /** How often unref?.() was called on this channel. */
   unrefCalls = 0
+  /**
+   * Test seam (final review, Important 1): when set, postMessage throws this
+   * instead of recording — a test can make the cross-tab broadcast fail to
+   * prove the local clear still runs.
+   */
+  postError: Error | null = null
 
   constructor(name: string) {
     this.name = name
@@ -35,6 +41,7 @@ export class FakeBroadcastChannel {
   }
 
   postMessage(data: unknown): void {
+    if (this.postError !== null) throw this.postError
     this.posted.push(data)
   }
 

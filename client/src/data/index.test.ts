@@ -542,6 +542,76 @@ describe('cross-tab clear on 401/logout (Task 3.5, owner decision 2)', () => {
       restore()
     }
   })
+
+  it('the local clear still happens when the broadcast throws (final review, Important 1)', async () => {
+    // Final whole-branch review: clearAllData broadcasts FIRST, so a
+    // throwing broadcast must not skip the local clear — on a shared device
+    // that would leave this tab's user data intact. The try/finally in
+    // clearAllData guarantees the local clear; the broadcast error stays
+    // loud and propagates only after the local clear has run.
+    const fake = new FakeIDB()
+    const restore = installFakeIndexedDB(fake)
+    const channel = dataChannel()
+    try {
+      await clearAllData()
+      await putCached('me', me)
+      registry.applySnapshot('me', me)
+      registry.applySnapshot('recipes', [])
+      assert.notEqual(fake.snapshot('me'), null, 'the cache is seeded')
+      const boom = new Error('broadcast failed')
+      channel.postError = boom
+      const error = await clearAllData().then(
+        () => null,
+        (caught: unknown) => caught,
+      )
+      assert.equal(error, boom, 'the broadcast error propagates (loud)')
+      assert.deepEqual(
+        registry.get('me'),
+        initialCollectionState(),
+        'the stores are cleared despite the throwing broadcast',
+      )
+      assert.deepEqual(registry.get('recipes'), initialCollectionState())
+      assert.equal(fake.snapshot('me'), null, 'the IndexedDB clear still ran')
+    } finally {
+      channel.postError = null
+      restore()
+    }
+  })
+
+  it('a 401 still clears locally when the broadcast throws (final review, Important 1)', async () => {
+    // The harm scenario from the final review: the 401 branch in request()
+    // awaits clearAllData, and a throwing broadcast must not skip the local
+    // clear. Per the review ruling the broadcast error may propagate after
+    // the local clear (kept loud — never swallowed); the must is that the
+    // local clear runs. The ApiError identity is preserved where the
+    // existing code preserves it — whenever clearAllData resolves — pinned
+    // by the interceptor tests above.
+    const fake = new FakeIDB()
+    const restore = installFakeIndexedDB(fake)
+    const channel = dataChannel()
+    try {
+      await clearAllData()
+      await putCached('me', me)
+      registry.applySnapshot('me', me)
+      assert.notEqual(fake.snapshot('me'), null, 'the cache is seeded')
+      const boom = new Error('broadcast failed')
+      channel.postError = boom
+      const error = await request(`${base}/api/always-401`).then(
+        () => null,
+        (caught: unknown) => caught,
+      )
+      assert.equal(error, boom, 'the failure stays loud')
+      assert.deepEqual(
+        registry.get('me'),
+        initialCollectionState(),
+        'the 401 local clear must not be skipped',
+      )
+      assert.equal(fake.snapshot('me'), null, 'the cache clear still ran')
+    } finally {
+      channel.postError = null
+      restore()
+    }
+  })
 })
 
 describe('the inFlight finally-delete race guard (Task 3.5)', () => {

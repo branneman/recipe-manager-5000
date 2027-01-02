@@ -65,11 +65,18 @@ const clearLocalData = async (): Promise<void> => {
  * owner decision 2) — a 401 in one tab must not leave another tab's stores
  * and IndexedDB cache intact on a shared device. The broadcast goes out
  * FIRST: a blocked local delete must not delay the other tabs' clear. The
- * signature is unchanged for all existing callers.
+ * local clear is guaranteed by the finally (final review, Important 1): even
+ * if the broadcast throws, the local clear still runs and the broadcast
+ * error propagates only after it — a shared device never keeps user data
+ * because a broadcast failed. The signature is unchanged for all existing
+ * callers.
  */
 export const clearAllData = async (): Promise<void> => {
-  broadcastDataClear()
-  await clearLocalData()
+  try {
+    broadcastDataClear()
+  } finally {
+    await clearLocalData()
+  }
 }
 
 // The module subscribes once: a remote clear (another tab's 401/logout) runs
