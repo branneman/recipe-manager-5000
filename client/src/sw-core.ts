@@ -90,10 +90,16 @@ const pathnameOf = (url: string | URL): string => {
 export const classifyFetch = (url: string | URL, mode: string): FetchClass => {
   const pathname = pathnameOf(url)
   if (isNeverCached(pathname)) return 'network-only'
-  if (mode === 'navigate') return 'navigation'
+  // The file classes before the navigate branch (final review, Minor): the
+  // server's dot-rule (server/src/http/static.ts) treats a last segment with
+  // a dot as a file, so a top-level navigation to a dot-file — an icon, the
+  // manifest, a hashed asset — must get the file strategy, not the cached
+  // app shell. Client routes have no dot in their last segment, so they
+  // still classify as navigations.
   if (isHashedAsset(pathname)) return 'hashed-asset'
   if (ROOT_FILE.test(pathname) && !NOT_PRECACHED_ROOT.has(pathname)) {
     return 'precached-root'
   }
+  if (mode === 'navigate') return 'navigation'
   return 'network-only'
 }

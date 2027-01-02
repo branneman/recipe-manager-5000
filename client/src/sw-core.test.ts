@@ -48,6 +48,30 @@ describe('classifyFetch()', () => {
     assert.equal(classifyFetch('https://x/recipes', 'navigate'), 'navigation')
   })
 
+  it('classifies a navigate-mode request to a dot-file as its file class (final review, Minor)', () => {
+    // The server's dot-rule (server/src/http/static.ts) treats a last
+    // segment with a dot as a file; the worker must agree, so a top-level
+    // navigation to a dot-file gets the file strategy, not the cached app
+    // shell. Client routes have no dot in their last segment, so they
+    // still classify as navigations.
+    assert.equal(
+      classifyFetch('https://x/icon-192.png', 'navigate'),
+      'precached-root',
+    )
+    assert.equal(
+      classifyFetch('https://x/manifest.webmanifest', 'navigate'),
+      'precached-root',
+    )
+    assert.equal(
+      classifyFetch('https://x/assets/main-ABCD2345.js', 'navigate'),
+      'hashed-asset',
+    )
+    assert.equal(
+      classifyFetch('https://x/recipes/123', 'navigate'),
+      'navigation',
+    )
+  })
+
   it('classifies a hashed file under /assets/ as a hashed asset', () => {
     assert.equal(
       classifyFetch('https://x/assets/main-ABCD2345.js', 'same-origin'),
