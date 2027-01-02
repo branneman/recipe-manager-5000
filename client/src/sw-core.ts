@@ -36,8 +36,13 @@ export const SKIP_WAITING = 'SKIP_WAITING'
 export const PRECACHE_PATH_PATTERN =
   /^\/[A-Za-z0-9._~-]+(?:\/[A-Za-z0-9._~-]+)*$/
 
-export const isPrecachePath = (path: string): boolean =>
-  PRECACHE_PATH_PATTERN.test(path) && !path.split('/').includes('..')
+export const isPrecachePath = (path: string): boolean => {
+  if (!PRECACHE_PATH_PATTERN.test(path)) return false
+  // No dot segments: neither '..' nor '.' — a '.' segment is not a distinct
+  // name, and a precache entry must name one exact file.
+  const segments = path.split('/')
+  return !segments.includes('..') && !segments.includes('.')
+}
 
 export type FetchClass =
   | 'navigation'
