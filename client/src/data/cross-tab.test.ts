@@ -40,6 +40,48 @@ describe('broadcastDataClear()', () => {
     assert.deepEqual(channel.posted, [{ type: 'clear' }])
   })
 
+  it('calls unref?.() exactly once, at channel creation (Node releases the loop)', () => {
+    const crossTab = createCrossTab()
+    crossTab.broadcastDataClear()
+    crossTab.broadcastDataClear()
+    assert.equal(
+      lastChannel().unrefCalls,
+      1,
+      'unref?.() must be called once at creation, not per broadcast',
+    )
+  })
+
+  it('creates and broadcasts when the channel provides no unref (browsers)', () => {
+    const posted: unknown[] = []
+    class BareChannel {
+      postMessage(data: unknown): void {
+        posted.push(data)
+      }
+      addEventListener(): void {
+        // no-op fake — subscription behavior is tested via FakeBroadcastChannel
+      }
+      removeEventListener(): void {
+        // no-op fake
+      }
+    }
+    Object.defineProperty(globalThis, 'BroadcastChannel', {
+      value: BareChannel,
+      configurable: true,
+      writable: true,
+    })
+    try {
+      const crossTab = createCrossTab()
+      crossTab.broadcastDataClear() // must not throw without unref
+      assert.deepEqual(posted, [{ type: 'clear' }])
+      const unsubscribe = crossTab.onRemoteDataClear(() => {
+        // handler not exercised here
+      })
+      unsubscribe() // must not throw either
+    } finally {
+      installFakeBroadcastChannel()
+    }
+  })
+
   it('posts nothing when BroadcastChannel is unavailable (feature detection)', () => {
     Reflect.deleteProperty(globalThis, 'BroadcastChannel')
     try {

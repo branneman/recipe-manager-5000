@@ -40,7 +40,17 @@ export const createCrossTab = (): CrossTab => {
   // holds if the global disappears after a channel was created.
   const getChannel = (): BroadcastChannel | null => {
     if (typeof BroadcastChannel === 'undefined') return null
-    if (channel === null) channel = new BroadcastChannel(CROSS_TAB_CHANNEL)
+    if (channel === null) {
+      channel = new BroadcastChannel(CROSS_TAB_CHANNEL)
+      // Node's BroadcastChannel holds the event loop open until unref'd;
+      // browser channels have no unref, hence the optional call (controller
+      // ruling, Task 3.5 review). Without it, any Node process importing
+      // data/index.ts — whose module-load subscription creates this channel —
+      // would never exit. (Named local, not a leading paren: no-semicolon
+      // style would parse a leading '(' as a call of the previous line.)
+      const unrefable = channel as BroadcastChannel & { unref?: () => void }
+      unrefable.unref?.()
+    }
     return channel
   }
 

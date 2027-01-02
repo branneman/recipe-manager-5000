@@ -133,11 +133,15 @@ export const revalidate = async <N extends CollectionName>(
     }
     registry.applySnapshot(name, fresh)
     await putCached(name, fresh)
-    // Review fix, defense in depth: a 401 may have landed while the cache
-    // write was in flight — its clear can have been blocked by (or ordered
-    // before) this write. The registry was already cleared by that 401 (the
-    // epoch moved after our snapshot was applied); re-clear the cache so a
-    // pre-clear snapshot cannot resurrect on the next boot.
+    // Phase-2-ratified defense in depth (kept per controller ruling, Task 3.5
+    // review): a 401 may have landed while this write was in flight — the
+    // registry was already cleared by it (the epoch moved after our snapshot
+    // was applied). Given idb.ts's serialization queue, that 401's own delete
+    // is already ordered behind this write, so the final cache state is clear
+    // with or without this re-clear. What the re-clear guarantees on top of
+    // the queue: the clear LANDS regardless of queue-ordering assumptions —
+    // this run does not resolve until a delete queued behind the 401's own
+    // has run — and a failed delete is retried. Cost: one extra queued delete.
     if (startedEpoch !== epoch) await clearCached()
   } catch (error) {
     // Covers the 401 case too: the request wrapper already cleared (epoch

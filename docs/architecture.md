@@ -101,7 +101,10 @@ intact and building until phase 7.
   delete cannot delay the other tabs' clear. The module subscribes once at
   load: a received clear runs the local clear only — the epoch bump inside it
   invalidates the receiving tab's in-flight boots as well — and never
-  re-broadcasts (no ping-pong). The channel is created lazily on first use;
+  re-broadcasts (no ping-pong). The channel is created lazily on first use
+  and `unref?.()`-ed at creation, so Node test processes importing the data
+  module do not hold the event loop open through the module-load subscription
+  (browser channels have no `unref` — controller ruling, Task 3.5 review);
   the `typeof BroadcastChannel !== 'undefined'` availability guard is feature
   detection, not error swallowing — named in the ratified list under
   "Decisions record" below (controller ruling, Task 3.5).

@@ -1,7 +1,3 @@
-// Installs the fake BroadcastChannel before ./index.ts is evaluated: the
-// data module subscribes to remote clears at module load, and Node's real
-// BroadcastChannel would hold the test process's event loop open.
-import './fake-broadcast-channel.ts'
 import { applyDoc, optimisticMutation, registry } from './index.ts'
 import { removeDocs, replaceDoc } from './optimistic.ts'
 import type { Recipe } from '@rm5k/shared/types'

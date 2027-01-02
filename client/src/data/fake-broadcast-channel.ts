@@ -3,15 +3,15 @@
 // reaches a production bundle.
 //
 // Importing this module INSTALLS the fake as globalThis.BroadcastChannel.
-// The install must be evaluated before any module that creates its channel at
-// load time: data/index.ts subscribes to remote clears at module load, so ANY
-// test file that imports data/index.ts (directly or transitively) must import
-// this module first — prettier's import sort keeps './fake-broadcast-channel.ts'
-// above './index.ts' and './data/index.ts' ('f' < 'i'). Without the fake, the
-// subscription creates Node's REAL BroadcastChannel, which holds the event
-// loop open and hangs the test process. cross-tab.ts itself creates its
-// channel lazily, so its own test file only needs the fake installed before
-// the first call.
+// cross-tab.ts unrefs the channel at creation (controller ruling, Task 3.5
+// review), so Node test processes that import data/index.ts exit cleanly
+// WITHOUT this fake — no import-order footgun remains for them. A test file
+// needs this fake only when it asserts on channel behavior (posted messages,
+// dispatched remote clears); such a file must still import this module before
+// data/index.ts is evaluated, because the data module's load-time
+// subscription creates its channel immediately and the assertions observe
+// THAT channel. Prettier's import sort keeps './fake-broadcast-channel.ts'
+// above './index.ts' and './data/index.ts' ('f' < 'i').
 //
 // The fake models the two directions separately: postMessage() records what
 // this tab sent (the no-echo assertions read `posted`), dispatch() delivers a
@@ -26,6 +26,8 @@ export class FakeBroadcastChannel {
   /** Every message this channel posted, in order. */
   readonly posted: unknown[] = []
   readonly listeners = new Set<MessageListener>()
+  /** How often unref?.() was called on this channel. */
+  unrefCalls = 0
 
   constructor(name: string) {
     this.name = name
@@ -34,6 +36,10 @@ export class FakeBroadcastChannel {
 
   postMessage(data: unknown): void {
     this.posted.push(data)
+  }
+
+  unref(): void {
+    this.unrefCalls += 1
   }
 
   addEventListener(type: string, listener: MessageListener): void {
