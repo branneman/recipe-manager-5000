@@ -40,10 +40,13 @@ const ASSETS = {
 const html = renderIndexHtml(ASSETS)
 
 // The build hash the emitted sw.js must carry, recomputed here from the dist
-// itself, independently of build.ts's own input computation: hashed /assets/
-// names already encode their content, so only the stable-named files
-// contribute their bytes' SHA-256 alongside the path (controller ruling 1,
-// Task 3.4). A build that stopped hashing file content fails here.
+// itself. Independent of build.ts: the byte reading — this helper reads each
+// file's bytes from the built dist and SHA-256s them, so a build that stopped
+// hashing file content fails here. Shared with the modules under test: the
+// classification — precacheListOf and isHashedAsset decide which paths are
+// precached and which hashed /assets/ names already encode their content, so
+// only the stable-named files contribute their bytes' SHA-256 alongside the
+// path (controller ruling 1, Task 3.4).
 const expectedHashOf = async (
   dist: string,
   files: readonly string[],
