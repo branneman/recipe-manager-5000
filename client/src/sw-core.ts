@@ -52,10 +52,12 @@ export type FetchClass =
 
 // esbuild's "[name]-[hash]", mirroring server/src/http/static.ts's
 // HASHED_NAME: the name changes whenever the content does, so a year of
-// immutability is safe.
+// immutability is safe. Exported because the build side (client/build.ts) asks
+// the same question when deciding which precache entries already encode their
+// content in their name.
 const HASHED_NAME = /-[A-Z0-9]{8}\.[a-z0-9.]+$/
 
-const isHashedAsset = (pathname: string): boolean =>
+export const isHashedAsset = (pathname: string): boolean =>
   pathname.startsWith('/assets/') &&
   HASHED_NAME.test(pathname.slice(pathname.lastIndexOf('/') + 1))
 

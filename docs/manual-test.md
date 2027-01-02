@@ -373,3 +373,33 @@ registers a SW.
       emits no `sw.js`; registration is gated to production builds in the
       code) — so no offline launch, no update banner, no 426 auto-reload;
       all SW scenarios require a PRODUCTION build.
+
+## 16. PWA: installability, manifest + icons (phase 3, Task 3.4)
+
+**Every scenario in this section requires a PRODUCTION build** (`npm run
+build:client`, the tab-1 server serving `client/dist`) — the manifest and the
+icons are emitted by the production build, and installability requires the
+service worker (section 15's production-only note applies here too).
+
+- [ ] 🔲 MANUAL (a) **Installability in Chrome:** open the production build in
+      Chrome (desktop, or Android Chrome on the Nord 2T) → the install prompt
+      appears (the omnibox install icon, or menu → "Install app"); install →
+      the installed app launches **standalone** (no browser chrome) straight to
+      content, named "Recipe Manager 5000" / "RM5K", with the RM5K icon on the
+      launcher or home screen. ✅ MACHINE-UNIT: the build emits
+      `manifest.webmanifest` + the four icons at the dist root, index.html
+      links the manifest, the manifest parses as JSON with the spec §8.5
+      fields and its icon paths name exactly the copied files, and the SW
+      precache list includes them (`client/build.test.ts`).
+- [ ] 🔲 MANUAL (b) **Maskable icon safe zone:** on launchers that mask icons
+      to a circle (Android adaptive icons), the installed icon is never cropped
+      into the logo — the peppers sit inside the safe circle on the seamless
+      `#f3eed9` background. ✅ MACHINE-UNIT: the generator tests assert every
+      non-background pixel lies inside the safe circle (center ± 40% of size),
+      every corner pixel is exactly rgb(243,238,217), and the content is
+      non-empty (`client/scripts/maskable-icons.test.ts`).
+- [ ] 🔲 MANUAL (c) **Spec §13 performance check (owner-run, Nord 2T):** cold
+      launch from the launcher with SW + data cached → real content visible
+      ≤ 500 ms from splash end, no white flash. This is the same item carried
+      in section 13; it is recorded here as the phase-3 owner-run performance
+      check now that the SW, the manifest and the icons all exist.

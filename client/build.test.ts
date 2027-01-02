@@ -1,5 +1,6 @@
 import {
   buildClient,
+  buildHashOf,
   outdirRefusal,
   precacheListOf,
   renderIndexHtml,
@@ -7,8 +8,8 @@ import {
   unexpectedEntries,
   writeOutputs,
 } from './build.ts'
-import type { BuiltClient } from './build.ts'
-import { classifyFetch } from './src/sw-core.ts'
+import type { BuildHashInput, BuiltClient } from './build.ts'
+import { classifyFetch, isHashedAsset } from './src/sw-core.ts'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
@@ -37,6 +38,31 @@ const ASSETS = {
 
 const html = renderIndexHtml(ASSETS)
 
+// The build hash the emitted sw.js must carry, recomputed here from the dist
+// itself, independently of build.ts's own input computation: hashed /assets/
+// names already encode their content, so only the stable-named files
+// contribute their bytes' SHA-256 alongside the path (controller ruling 1,
+// Task 3.4). A build that stopped hashing file content fails here.
+const expectedHashOf = async (
+  dist: string,
+  files: readonly string[],
+): Promise<string> => {
+  const precache = precacheListOf(files)
+  const lines = await Promise.all(
+    precache.map(async (path) =>
+      isHashedAsset(path)
+        ? path
+        : `${path} ${createHash('sha256')
+            .update(await readFile(join(dist, path.slice(1))))
+            .digest('hex')}`,
+    ),
+  )
+  return createHash('sha256')
+    .update(lines.join('\n'))
+    .digest('hex')
+    .slice(0, 16)
+}
+
 describe('renderIndexHtml()', () => {
   it('names the boot script, stylesheet and app script, root-relative under /assets/', () => {
     const at = (needle: string): number => {
@@ -52,6 +78,7 @@ describe('renderIndexHtml()', () => {
     assert.ok(boot < style, 'the boot script must come before the stylesheet')
     assert.ok(style < script, 'the stylesheet must come before the app script')
     assert.match(html, /<link rel="icon" href="\/favicon\.ico"/)
+    assert.match(html, /<link rel="manifest" href="\/manifest\.webmanifest">/)
     assert.match(html, /<div id="root"><\/div>/)
   })
 
@@ -117,6 +144,11 @@ describe('unexpectedEntries()', () => {
       unexpectedEntries([
         { name: 'index.html', directory: false },
         { name: 'favicon.ico', directory: false },
+        { name: 'manifest.webmanifest', directory: false },
+        { name: 'icon-192.png', directory: false },
+        { name: 'icon-512.png', directory: false },
+        { name: 'icon-maskable-192.png', directory: false },
+        { name: 'icon-maskable-512.png', directory: false },
         { name: 'sw.js', directory: false },
         { name: '.index.html.tmp', directory: false },
         { name: 'assets', directory: true },
@@ -155,6 +187,54 @@ describe('precacheListOf()', () => {
       () => precacheListOf(['assets/my file.js']),
       /not a valid precache path/,
     )
+  })
+
+  it('excludes sourcemap files: devtools-only bytes are not precached (controller ruling 2)', () => {
+    assert.deepEqual(
+      precacheListOf([
+        'index.html',
+        'sw.js',
+        'assets/main-ABCD2345.js',
+        'assets/main-ABCD2345.js.map',
+        'assets/boot-IJKL4567.js.map',
+        'manifest.webmanifest',
+      ]),
+      ['/assets/main-ABCD2345.js', '/index.html', '/manifest.webmanifest'],
+    )
+  })
+})
+
+describe('buildHashOf()', () => {
+  const base: BuildHashInput[] = [
+    { path: '/assets/main-ABCD2345.js', contentHash: null },
+    { path: '/favicon.ico', contentHash: 'aaaa' },
+    { path: '/index.html', contentHash: 'bbbb' },
+    { path: '/manifest.webmanifest', contentHash: 'cccc' },
+  ]
+
+  it('is 16 hex chars and stable for identical inputs', () => {
+    const hash = buildHashOf(base)
+    assert.match(hash, /^[0-9a-f]{16}$/)
+    assert.equal(buildHashOf(base), hash)
+  })
+
+  it('rotates when a precache path changes: hashed-asset content changes rotate via their names', () => {
+    const changed = base.map((entry) =>
+      entry.path === '/assets/main-ABCD2345.js'
+        ? { ...entry, path: '/assets/main-WXYZ6789.js' }
+        : entry,
+    )
+    assert.notEqual(buildHashOf(changed), buildHashOf(base))
+  })
+
+  it('rotates on a content-only change to a stable-named root file (controller ruling 1)', () => {
+    // Same paths in the same order — only the manifest's content hash differs.
+    const changed = base.map((entry) =>
+      entry.path === '/manifest.webmanifest'
+        ? { ...entry, contentHash: 'dddd' }
+        : entry,
+    )
+    assert.notEqual(buildHashOf(changed), buildHashOf(base))
   })
 })
 
@@ -255,8 +335,78 @@ describe('buildClient() — the built dist against the static-serving contract',
     }
     assert.deepEqual(
       built.files.filter((file) => !file.includes('/')),
-      ['favicon.ico', 'index.html', 'sw.js'],
+      [
+        'favicon.ico',
+        'icon-192.png',
+        'icon-512.png',
+        'icon-maskable-192.png',
+        'icon-maskable-512.png',
+        'index.html',
+        'manifest.webmanifest',
+        'sw.js',
+      ],
     )
+  })
+
+  it('copies the manifest and the four icons to the dist root; the manifest names exactly them', async () => {
+    for (const name of [
+      'manifest.webmanifest',
+      'icon-192.png',
+      'icon-512.png',
+      'icon-maskable-192.png',
+      'icon-maskable-512.png',
+    ]) {
+      assert.ok(existsSync(join(dist, name)), `missing on disk: ${name}`)
+    }
+    const manifest = JSON.parse(
+      await readFile(join(dist, 'manifest.webmanifest'), 'utf8'),
+    ) as {
+      name: string
+      short_name: string
+      display: string
+      theme_color: string
+      background_color: string
+      start_url: string
+      scope: string
+      icons: {
+        src: string
+        sizes: string
+        type: string
+        purpose: string
+      }[]
+    }
+    // The spec §8.5 fields, Task 3.4 step 6.
+    assert.equal(manifest.name, 'Recipe Manager 5000')
+    assert.equal(manifest.short_name, 'RM5K')
+    assert.equal(manifest.display, 'standalone')
+    assert.equal(manifest.theme_color, '#f3eed9')
+    assert.equal(manifest.background_color, '#f3eed9')
+    assert.equal(manifest.start_url, '/')
+    assert.equal(manifest.scope, '/')
+    assert.deepEqual(manifest.icons.map((icon) => icon.src).sort(), [
+      '/icon-192.png',
+      '/icon-512.png',
+      '/icon-maskable-192.png',
+      '/icon-maskable-512.png',
+    ])
+    assert.deepEqual(manifest.icons.map((icon) => icon.purpose).sort(), [
+      'any',
+      'any',
+      'maskable',
+      'maskable',
+    ])
+    for (const icon of manifest.icons) {
+      assert.equal(icon.type, 'image/png')
+      assert.match(icon.sizes, /^\d+x\d+$/)
+      assert.ok(
+        existsSync(join(dist, icon.src.slice(1))),
+        `missing on disk: ${icon.src}`,
+      )
+    }
+  })
+
+  it('links the manifest from index.html', () => {
+    assert.match(html, /<link rel="manifest" href="\/manifest\.webmanifest">/)
   })
 
   it('writes every path index.html references', () => {
@@ -322,27 +472,46 @@ describe('buildClient() — the built dist against the static-serving contract',
       )
     })
 
-    it('injects a precache list equal to the dist listing minus sw.js, root-relative', () => {
+    it('injects a precache list equal to the dist listing minus sw.js and the sourcemaps, root-relative', () => {
       const expected = precacheListOf(built.files)
-      // The define-injected JSON array appears verbatim in the bundle…
+      // The define-injected JSON array appears verbatim in the bundle. This
+      // assertion depends on esbuild printing define values byte-identically
+      // to JSON.stringify: an esbuild upgrade that reprints them (different
+      // escaping or spacing) fails here loudly — acceptable, and pinned by
+      // this comment (controller ruling 3, Task 3.4).
       assert.ok(
         sw.includes(JSON.stringify(expected)),
         'the emitted sw.js carries the exact precache list',
       )
       // …and names every dist file's root-relative path. sw.js itself is
-      // excepted: it must always come from the network, so it is not precached.
+      // excepted: it must always come from the network, so it is not
+      // precached. The .map sourcemaps are excepted too: devtools-only bytes
+      // wasting cache (controller ruling 2); their immutable serving under
+      // /assets/ is unaffected.
       for (const file of built.files) {
-        if (file === 'sw.js') continue
+        if (file === 'sw.js' || file.endsWith('.map')) continue
         assert.ok(sw.includes(`/${file}`), `sw.js does not name /${file}`)
       }
+      // The manifest and the four icons are precached…
+      for (const path of [
+        '/manifest.webmanifest',
+        '/icon-192.png',
+        '/icon-512.png',
+        '/icon-maskable-192.png',
+        '/icon-maskable-512.png',
+      ]) {
+        assert.ok(expected.includes(path), `the precache list misses ${path}`)
+        assert.ok(sw.includes(`"${path}"`), `sw.js does not name ${path}`)
+      }
+      // …and no sourcemap is.
+      assert.ok(
+        expected.every((path) => !path.endsWith('.map')),
+        'no .map entry is precached',
+      )
     })
 
-    it('injects the build hash: the first 16 hex chars of the SHA-256 over the sorted precache list', () => {
-      const precache = precacheListOf(built.files)
-      const expected = createHash('sha256')
-        .update(precache.join('\n'))
-        .digest('hex')
-        .slice(0, 16)
+    it('injects the build hash: SHA-256 over the precache paths plus the content hashes of the stable-named root files', async () => {
+      const expected = await expectedHashOf(dist, built.files)
       assert.ok(
         sw.includes(`"${expected}"`),
         `the emitted sw.js carries the build hash ${expected}`,
@@ -401,25 +570,60 @@ describe('buildClient() — the build hash rotates with content', () => {
       const b = await buildClient({ outdir: second, mode: 'production' })
       const swB = await readFile(join(second, 'sw.js'), 'utf8')
 
-      const hashOf = (result: BuiltClient, sw: string): string => {
-        const precache = precacheListOf(result.files)
-        const hash = createHash('sha256')
-          .update(precache.join('\n'))
-          .digest('hex')
-          .slice(0, 16)
-        assert.ok(
-          sw.includes(`"${hash}"`),
-          'the emitted sw.js carries the hash over its own dist listing',
-        )
-        return hash
-      }
+      const hashA = await expectedHashOf(first, a.files)
+      const hashB = await expectedHashOf(second, b.files)
+      assert.ok(
+        swA.includes(`"${hashA}"`),
+        'the emitted sw.js carries the hash over its own dist listing',
+      )
+      assert.ok(
+        swB.includes(`"${hashB}"`),
+        'the emitted sw.js carries the hash over its own dist listing',
+      )
 
       assert.notDeepEqual(
         precacheListOf(a.files),
         precacheListOf(b.files),
         'the touched asset changes the precache list',
       )
-      assert.notEqual(hashOf(a, swA), hashOf(b, swB))
+      assert.notEqual(hashA, hashB)
+    } finally {
+      await writeFile(touched, original)
+      await rm(first, { recursive: true, force: true })
+      await rm(second, { recursive: true, force: true })
+    }
+  })
+
+  it('rotates the hash on a content-only change to a stable-named root file: the manifest (controller ruling 1)', async () => {
+    const first = await mkdtemp(join(tmpdir(), 'rm5k-rotate-manifest-a-'))
+    const second = await mkdtemp(join(tmpdir(), 'rm5k-rotate-manifest-b-'))
+    // A content-only change: the same file name, so the precache list is
+    // byte-identical between the two builds. Only the file's bytes differ —
+    // and the cache name rm5k-<hash> must still rotate, or the SW would keep
+    // serving the stale manifest cache-first.
+    const touched = join(SRC, 'manifest.webmanifest')
+    const original = await readFile(touched, 'utf8')
+    try {
+      const a = await buildClient({ outdir: first, mode: 'production' })
+      const swA = await readFile(join(first, 'sw.js'), 'utf8')
+      await writeFile(touched, `${original}\n`)
+      const b = await buildClient({ outdir: second, mode: 'production' })
+      const swB = await readFile(join(second, 'sw.js'), 'utf8')
+
+      assert.deepEqual(
+        precacheListOf(a.files),
+        precacheListOf(b.files),
+        'the precache list is unchanged — the change is content-only',
+      )
+      const hashA = await expectedHashOf(first, a.files)
+      const hashB = await expectedHashOf(second, b.files)
+      assert.ok(swA.includes(`"${hashA}"`), 'sw.js A carries its own hash')
+      assert.ok(swB.includes(`"${hashB}"`), 'sw.js B carries its own hash')
+      assert.notEqual(
+        hashA,
+        hashB,
+        'a content-only manifest change rotates the cache name',
+      )
     } finally {
       await writeFile(touched, original)
       await rm(first, { recursive: true, force: true })
