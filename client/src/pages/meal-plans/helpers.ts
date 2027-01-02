@@ -179,6 +179,40 @@ export const planMetaLine = (plan: MealPlan, locale: string): string => {
 }
 
 /**
+ * The recipes-collection gate shared by the meal-plan screens (review fix
+ * round 1 — fail loudly, no silent error handling). The screens render
+ * recipe references from the recipes collection, which has three states
+ * that must be distinguished honestly:
+ * - data present (fresh OR last-known after a failed revalidate — the data
+ *   layer keeps last-known data renderable): render, resolving recipeIds
+ *   against it; a recipeId absent from the data is genuinely dangling and
+ *   renders the "(recipe deleted)" placeholder;
+ * - no data yet and no error (the boot load is in flight): recipe
+ *   references render a muted "Loading…" hint;
+ * - error with NO cached data: a LOUD error the screen surfaces with a
+ *   Retry through the data layer's revalidate path — never an eternal
+ *   "Loading…".
+ * The parameter is structural so the pure decision is testable in Node
+ * without the data layer; a CollectionState<Recipe[]> satisfies it.
+ */
+export type RecipesGate =
+  | { readonly kind: 'ready'; readonly recipes: readonly Recipe[] }
+  | { readonly kind: 'loading' }
+  | { readonly kind: 'error'; readonly message: string }
+
+export const recipesGate = (state: {
+  readonly status: 'idle' | 'ready' | 'error'
+  readonly data: readonly Recipe[] | null
+  readonly error: string | null
+}): RecipesGate => {
+  if (state.data !== null) return { kind: 'ready', recipes: state.data }
+  if (state.status === 'error') {
+    return { kind: 'error', message: state.error ?? 'unknown error' }
+  }
+  return { kind: 'loading' }
+}
+
+/**
  * The "Day N: <date>" heading shared by the view screen, the edit screen
  * and the delete-day confirm dialog (brief steps 3-4): the date is
  * addDays(startDate, index) formatted through formatDate — UTC-midnight

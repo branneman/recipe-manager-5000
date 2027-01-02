@@ -6,9 +6,11 @@ import {
   isMeal,
   parseDayParam,
   planDayHeading,
+  recipesGate,
   selectRecipes,
   withMealValue,
 } from './helpers.ts'
+import { RecipesErrorAlert } from './meal-value.tsx'
 import type { MealPlan, MealValue } from '@rm5k/shared/types'
 import { useState } from 'react'
 
@@ -48,11 +50,12 @@ export const MealPlanSelectRecipe = (props: {
   if (plan === null) {
     return <p role="alert">No meal plan with id {props.planId}.</p>
   }
-  // The search needs the recipes collection; a failed load with nothing
-  // cached is surfaced, never silently rendered as an empty result list.
-  if (recipesState.status === 'error' && recipesState.data === null) {
-    return <p role="alert">{recipesState.error}</p>
-  }
+  // The recipes-collection gate (review fix round 1): the search needs the
+  // recipes collection; a failed load with no cached data is surfaced as a
+  // role=alert error with a Retry, never silently rendered as an empty
+  // result list or an eternal Loading….
+  const gate = recipesGate(recipesState)
+  if (gate.kind === 'error') return <RecipesErrorAlert message={gate.message} />
   // The route params are untrusted input: validate before using them.
   const dayIndex = parseDayParam(props.day)
   const meal = isMeal(props.meal) ? props.meal : null
@@ -68,7 +71,7 @@ export const MealPlanSelectRecipe = (props: {
   if (day === undefined) {
     return <p role="alert">This meal plan has no day {dayIndex + 1}.</p>
   }
-  const recipes = recipesState.data ?? []
+  const recipes = gate.kind === 'ready' ? gate.recipes : []
   const locale = navigator.language
   const results = selectRecipes(recipes, query)
 

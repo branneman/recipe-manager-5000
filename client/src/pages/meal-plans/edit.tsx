@@ -2,8 +2,14 @@ import { useCollection, useDoc } from '../../data/hooks.ts'
 import { optimisticMutation, request } from '../../data/index.ts'
 import { navigate } from '../../router.ts'
 import { showToast } from '../../toast.ts'
-import { MEALS, planDayHeading, withPlanFields, withoutDay } from './helpers.ts'
-import { MealValueView } from './meal-value.tsx'
+import {
+  MEALS,
+  planDayHeading,
+  recipesGate,
+  withPlanFields,
+  withoutDay,
+} from './helpers.ts'
+import { MealValueView, RecipesErrorAlert } from './meal-value.tsx'
 import { isCalendarDate } from '@rm5k/shared/dates'
 import { capitalise } from '@rm5k/shared/string'
 import type { MealPlan } from '@rm5k/shared/types'
@@ -62,8 +68,13 @@ export const MealPlanEdit = (props: { readonly id: string }) => {
     return <p role="alert">No meal plan with id {props.id}.</p>
   }
   if (form === null) return <p className="loading">Loading…</p>
-  // null while the recipes collection has not loaded yet (see meal-value.tsx).
-  const recipes = recipesState.data
+  // The recipes-collection gate (review fix round 1 — fail loudly): a
+  // failed load with no cached data is a role=alert error with a Retry,
+  // never an eternal "Loading…"; while loading, recipe references render a
+  // muted loading hint (see meal-value.tsx).
+  const gate = recipesGate(recipesState)
+  if (gate.kind === 'error') return <RecipesErrorAlert message={gate.message} />
+  const recipes = gate.kind === 'ready' ? gate.recipes : null
   const locale = navigator.language
 
   const save = async (): Promise<void> => {

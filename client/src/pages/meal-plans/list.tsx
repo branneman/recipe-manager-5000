@@ -7,9 +7,10 @@ import {
   currentDay,
   planDayHeading,
   planMetaLine,
+  recipesGate,
   splitMealPlans,
 } from './helpers.ts'
-import { MealsTable } from './meal-value.tsx'
+import { MealsTable, RecipesErrorAlert } from './meal-value.tsx'
 import { todayLocal } from '@rm5k/shared/dates'
 import type { MealPlan } from '@rm5k/shared/types'
 import { useState } from 'react'
@@ -43,10 +44,14 @@ export const MealPlanList = () => {
   if (state.status === 'error') return <p role="alert">{state.error}</p>
   const plans = state.data
   if (plans === null) return <p className="loading">Loading…</p>
-  // null while the recipes collection has not loaded yet — MealValueView
-  // renders a loading hint for recipe references rather than falsely
-  // claiming they were deleted.
-  const recipes = recipesState.data
+  // The recipes-collection gate (review fix round 1 — fail loudly): a
+  // failed load with no cached data is surfaced as a role=alert error with
+  // a Retry, never an eternal "Loading…". While the load is still in
+  // flight, recipe references render a muted loading hint (MealValueView)
+  // rather than falsely claiming they were deleted.
+  const gate = recipesGate(recipesState)
+  if (gate.kind === 'error') return <RecipesErrorAlert message={gate.message} />
+  const recipes = gate.kind === 'ready' ? gate.recipes : null
 
   // The clock enters here, at the screen edge: "today" is the user's LOCAL
   // calendar date (todayLocal) — the one place local time enters the date

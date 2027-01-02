@@ -5,6 +5,7 @@ import {
   parseDayParam,
   planDayHeading,
   planMetaLine,
+  recipesGate,
   resolveMealValue,
   selectRecipes,
   splitMealPlans,
@@ -349,6 +350,58 @@ describe('planMetaLine()', () => {
         'en-GB',
       ),
       '3 days, starts Sat 28 Mar',
+    )
+  })
+})
+
+describe('recipesGate()', () => {
+  // Review fix round 1: the three recipes-collection states must be
+  // distinguished honestly — data present renders (a recipeId absent from
+  // it is genuinely dangling), no data yet and no error is loading, and a
+  // failed load with no cached data is a LOUD error, never an eternal
+  // "Loading…" (fail loudly).
+  const recipes = [recipe('r1', 'Tomato soup')]
+
+  it('is ready when the collection holds data', () => {
+    assert.deepEqual(
+      recipesGate({ status: 'ready', data: recipes, error: null }),
+      {
+        kind: 'ready',
+        recipes,
+      },
+    )
+  })
+
+  it('is ready with last-known data even when a revalidate failed', () => {
+    // The data layer keeps last-known data renderable on a failed
+    // revalidate (status stays ready, error attached, stale flagged) — the
+    // gate must render it, not hide it behind an error.
+    assert.deepEqual(
+      recipesGate({ status: 'ready', data: recipes, error: 'boom' }),
+      { kind: 'ready', recipes },
+    )
+  })
+
+  it('is loading when there is no data yet and no error', () => {
+    assert.deepEqual(recipesGate({ status: 'idle', data: null, error: null }), {
+      kind: 'loading',
+    })
+  })
+
+  it('is a loud error when the load failed with no cached data', () => {
+    assert.deepEqual(
+      recipesGate({ status: 'error', data: null, error: 'Failed to fetch' }),
+      { kind: 'error', message: 'Failed to fetch' },
+    )
+  })
+
+  it('falls back to a message when the error state carries none', () => {
+    assert.deepEqual(
+      recipesGate({ status: 'error', data: null, error: null }),
+      {
+        kind: 'error',
+        message: 'unknown error',
+      },
     )
   })
 })

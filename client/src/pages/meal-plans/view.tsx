@@ -1,6 +1,6 @@
 import { useCollection, useDoc } from '../../data/hooks.ts'
-import { planDayHeading } from './helpers.ts'
-import { MealsTable } from './meal-value.tsx'
+import { planDayHeading, recipesGate } from './helpers.ts'
+import { MealsTable, RecipesErrorAlert } from './meal-value.tsx'
 
 import { Link } from '../../components/link.tsx'
 
@@ -24,8 +24,13 @@ export const MealPlanView = (props: { readonly id: string }) => {
   if (plan === null) {
     return <p role="alert">No meal plan with id {props.id}.</p>
   }
-  // null while the recipes collection has not loaded yet (see meal-value.tsx).
-  const recipes = recipesState.data
+  // The recipes-collection gate (review fix round 1 — fail loudly): a
+  // failed load with no cached data is a role=alert error with a Retry,
+  // never an eternal "Loading…"; while loading, recipe references render a
+  // muted loading hint (see meal-value.tsx).
+  const gate = recipesGate(recipesState)
+  if (gate.kind === 'error') return <RecipesErrorAlert message={gate.message} />
+  const recipes = gate.kind === 'ready' ? gate.recipes : null
   const locale = navigator.language
 
   return (
