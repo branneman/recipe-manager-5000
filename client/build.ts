@@ -1,5 +1,6 @@
 import { formatSizes, measureBudget } from './scripts/budget.ts'
 import type { MeasuredBudget } from './scripts/budget.ts'
+import { isPrecachePath } from './src/sw-core.ts'
 import { build, context, formatMessages } from 'esbuild'
 import type {
   BuildOptions,
@@ -9,6 +10,7 @@ import type {
   OutputFile,
   Plugin,
 } from 'esbuild'
+import { createHash } from 'node:crypto'
 import {
   copyFile,
   mkdir,
@@ -29,7 +31,9 @@ import {
 } from 'node:path'
 
 // The client's build: esbuild over the app and the pre-paint theme boot script,
-// the favicon beside them, and then an index.html that names what it wrote.
+// the favicon beside them, an index.html that names what it wrote, and then a
+// second pass bundling the service worker with the precache list and the build
+// hash injected (phase 3, Task 3.2).
 // Modeled on money's client/build.ts, adapted per the phase-2 plan: no web fonts
 // (system font stack, spec §8.6), the favicon copied from public/ instead of an
 // esbuild entry, and the spec §8.7 bundle measurement run at the end of every
@@ -69,6 +73,7 @@ const ASSETS = 'assets'
 // As esbuild's metafile names them: relative to CLIENT, its working directory.
 const MAIN_ENTRY = 'src/main.tsx'
 const BOOT_ENTRY = 'src/boot.ts'
+const SW_ENTRY = 'src/sw.js'
 
 // --- index.html --------------------------------------------------------------------------
 
@@ -135,12 +140,13 @@ export const outdirRefusal = (outdir: string): string | null => {
   return null
 }
 
-// What a build leaves at the top of outdir: index.html and favicon.ico as files,
-// assets/ as a directory, and the temporary index.html if a build stopped between
-// its two steps.
+// What a build leaves at the top of outdir: index.html, favicon.ico and sw.js
+// as files, assets/ as a directory, and the temporary index.html if a build
+// stopped between its two steps.
 const BUILD_FILES: ReadonlySet<string> = new Set([
   'index.html',
   'favicon.ico',
+  'sw.js',
   '.index.html.tmp',
 ])
 
@@ -156,6 +162,26 @@ export const unexpectedEntries = (
     )
     .map(({ name, directory }) => (directory ? `${name}/` : name))
     .sort()
+
+// The precache list the service worker is injected with (Task 3.2): every
+// file the build wrote, root-relative and sorted, except sw.js itself — the
+// worker must always come from the network so an update is never served
+// stale. Each entry is validated against sw-core's precache-path rule before
+// it is injected.
+export const precacheListOf = (distFiles: readonly string[]): string[] => {
+  const precache = distFiles
+    .filter((file) => file !== 'sw.js')
+    .map((file) => `/${file}`)
+    .sort()
+  for (const path of precache) {
+    if (!isPrecachePath(path)) {
+      throw new Error(
+        `refusing to precache ${JSON.stringify(path)}: not a valid precache path`,
+      )
+    }
+  }
+  return precache
+}
 
 // Every file under assets/ that the current build did not write.
 export const staleAssets = (
@@ -334,6 +360,39 @@ const assetsOf = (
   }
 }
 
+// The build hash (phase-3 plan): the first 16 hex chars of the SHA-256 over
+// the sorted precache list, so the cache name rm5k-<hash> rotates whenever
+// any emitted file's content — and with it its hashed name — changes. Node
+// side only; the SW core stays browser-pure.
+const buildHashOf = (precache: readonly string[]): string =>
+  createHash('sha256').update(precache.join('\n')).digest('hex').slice(0, 16)
+
+// The second pass: the service worker (spec §8.5), bundled as a classic
+// worker (iife) and emitted at the dist root, unhashed — scope / requires it.
+// No sourcemap: a sw.js.map at the root is a file no build writes, and
+// prepare() would refuse to empty a dist holding one. Config reaches it via
+// define, the same mechanism client/src/sw.test.ts bundles with; there are no
+// dev fallbacks in sw.js.
+const swOptionsOf = (
+  root: string,
+  mode: Mode,
+  precache: readonly string[],
+): BuildOptions => ({
+  absWorkingDir: CLIENT,
+  outdir: root,
+  bundle: true,
+  minify: mode === 'production',
+  entryPoints: [SW_ENTRY],
+  format: 'iife',
+  define: {
+    __RM5K_PRECACHE__: JSON.stringify(precache),
+    __RM5K_BUILD_HASH__: JSON.stringify(buildHashOf(precache)),
+  },
+  metafile: true,
+  write: false,
+  logLevel: 'silent',
+})
+
 const buildOnce = async (options: BuildOptions): Promise<Built> => {
   const result = await build(options)
   if (result.warnings.length > 0) {
@@ -352,11 +411,13 @@ const budgetOf = async (root: string): Promise<Omit<BuiltClient, 'files'>> => {
   return { measured }
 }
 
-// Empties outdir, then writes assets/…, favicon.ico and, last, index.html, then
+// Empties outdir, then writes assets/…, favicon.ico and, last, index.html,
+// then bundles the service worker in a second pass with the precache list
+// (the dist listing so far, minus sw.js) and the build hash injected, and
 // measures the bundle over what was written. Fails on any esbuild warning as
 // well as any error. The measured sizes are returned, not judged: the command
-// line edge prints them, and per owner directive 2027-01-02 no breach fails the
-// build.
+// line edge prints them, and per owner directive 2027-01-02 no breach fails
+// the build.
 export const buildClient = async (options: {
   outdir: string
   mode: Mode
@@ -370,6 +431,11 @@ export const buildClient = async (options: {
     root,
     renderIndexHtml(assetsOf(root, app.metafile, theme.metafile)),
   )
+  // The precache list and the build hash only exist once pass 1 has written
+  // its outputs, so the worker is bundled in a second pass over the listing.
+  const precache = precacheListOf(await listFiles(root))
+  const worker = await buildOnce(swOptionsOf(root, options.mode, precache))
+  await writeOutputs(root, worker.outputFiles)
   const budget = await budgetOf(root)
   return { files: await listFiles(root), ...budget }
 }

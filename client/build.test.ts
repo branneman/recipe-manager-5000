@@ -1,13 +1,16 @@
 import {
   buildClient,
   outdirRefusal,
+  precacheListOf,
   renderIndexHtml,
   staleAssets,
   unexpectedEntries,
   writeOutputs,
 } from './build.ts'
 import type { BuiltClient } from './build.ts'
+import { classifyFetch } from './src/sw-core.ts'
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import {
   mkdir,
@@ -114,6 +117,7 @@ describe('unexpectedEntries()', () => {
       unexpectedEntries([
         { name: 'index.html', directory: false },
         { name: 'favicon.ico', directory: false },
+        { name: 'sw.js', directory: false },
         { name: '.index.html.tmp', directory: false },
         { name: 'assets', directory: true },
       ]),
@@ -129,6 +133,27 @@ describe('unexpectedEntries()', () => {
         { name: 'assets', directory: true },
       ]),
       ['package.json', 'src/'],
+    )
+  })
+})
+
+describe('precacheListOf()', () => {
+  it('lists every dist file except sw.js, root-relative, sorted', () => {
+    assert.deepEqual(
+      precacheListOf([
+        'index.html',
+        'sw.js',
+        'assets/main-ABCD2345.js',
+        'favicon.ico',
+      ]),
+      ['/assets/main-ABCD2345.js', '/favicon.ico', '/index.html'],
+    )
+  })
+
+  it('refuses a dist file that is not a valid precache path', () => {
+    assert.throws(
+      () => precacheListOf(['assets/my file.js']),
+      /not a valid precache path/,
     )
   })
 })
@@ -230,7 +255,7 @@ describe('buildClient() — the built dist against the static-serving contract',
     }
     assert.deepEqual(
       built.files.filter((file) => !file.includes('/')),
-      ['favicon.ico', 'index.html'],
+      ['favicon.ico', 'index.html', 'sw.js'],
     )
   })
 
@@ -277,5 +302,128 @@ describe('buildClient() — the built dist against the static-serving contract',
       measured.cssGzip < 256 * 1024,
       `initial CSS ${measured.cssGzip} B gzip is not sane`,
     )
+  })
+
+  describe('the emitted service worker', () => {
+    let sw: string
+
+    before(async () => {
+      sw = await readFile(join(dist, 'sw.js'), 'utf8')
+    })
+
+    it('sits at the dist root, unhashed, not under assets/', () => {
+      assert.ok(
+        existsSync(join(dist, 'sw.js')),
+        'sw.js exists at the dist root',
+      )
+      assert.deepEqual(
+        built.files.filter((file) => file.endsWith('sw.js')),
+        ['sw.js'],
+      )
+    })
+
+    it('injects a precache list equal to the dist listing minus sw.js, root-relative', () => {
+      const expected = precacheListOf(built.files)
+      // The define-injected JSON array appears verbatim in the bundle…
+      assert.ok(
+        sw.includes(JSON.stringify(expected)),
+        'the emitted sw.js carries the exact precache list',
+      )
+      // …and names every dist file's root-relative path. sw.js itself is
+      // excepted: it must always come from the network, so it is not precached.
+      for (const file of built.files) {
+        if (file === 'sw.js') continue
+        assert.ok(sw.includes(`/${file}`), `sw.js does not name /${file}`)
+      }
+    })
+
+    it('injects the build hash: the first 16 hex chars of the SHA-256 over the sorted precache list', () => {
+      const precache = precacheListOf(built.files)
+      const expected = createHash('sha256')
+        .update(precache.join('\n'))
+        .digest('hex')
+        .slice(0, 16)
+      assert.ok(
+        sw.includes(`"${expected}"`),
+        `the emitted sw.js carries the build hash ${expected}`,
+      )
+    })
+
+    it('classifies every root-file precache entry as a precached root file', () => {
+      // Carried from the Task 3.1 review: guards against a future root
+      // filename the ROOT_FILE pattern misses (e.g. one containing @ or +).
+      // Root-file entries are the precache entries not under /assets/;
+      // /index.html is excluded because sw-core treats it as the navigation
+      // shell, served through the navigation strategy — mirrored below.
+      const rootFiles = precacheListOf(built.files).filter(
+        (path) => !path.startsWith('/assets/') && path !== '/index.html',
+      )
+      assert.ok(
+        rootFiles.length >= 1,
+        'expected at least the favicon at the root',
+      )
+      for (const path of rootFiles) {
+        assert.equal(
+          classifyFetch(`https://x${path}`, 'same-origin'),
+          'precached-root',
+          path,
+        )
+      }
+      assert.equal(
+        classifyFetch('https://x/index.html', 'navigate'),
+        'navigation',
+      )
+      assert.equal(
+        classifyFetch('https://x/index.html', 'same-origin'),
+        'network-only',
+      )
+    })
+  })
+})
+
+describe('buildClient() — the build hash rotates with content', () => {
+  it('changes the injected hash when an asset content changes', async () => {
+    const first = await mkdtemp(join(tmpdir(), 'rm5k-rotate-a-'))
+    const second = await mkdtemp(join(tmpdir(), 'rm5k-rotate-b-'))
+    // The touch must survive esbuild's minification — comments are stripped —
+    // so it is an inert rule for a class no element carries; it changes the
+    // stylesheet's content hash, and with it the hashed filename that the
+    // precache list (and the build hash over it) is computed from.
+    const touched = join(SRC, 'style.css')
+    const original = await readFile(touched, 'utf8')
+    try {
+      const a = await buildClient({ outdir: first, mode: 'production' })
+      const swA = await readFile(join(first, 'sw.js'), 'utf8')
+      await writeFile(
+        touched,
+        `${original}\n.rm5k-hash-rotation-touch {\n  display: none;\n}\n`,
+      )
+      const b = await buildClient({ outdir: second, mode: 'production' })
+      const swB = await readFile(join(second, 'sw.js'), 'utf8')
+
+      const hashOf = (result: BuiltClient, sw: string): string => {
+        const precache = precacheListOf(result.files)
+        const hash = createHash('sha256')
+          .update(precache.join('\n'))
+          .digest('hex')
+          .slice(0, 16)
+        assert.ok(
+          sw.includes(`"${hash}"`),
+          'the emitted sw.js carries the hash over its own dist listing',
+        )
+        return hash
+      }
+
+      assert.notDeepEqual(
+        precacheListOf(a.files),
+        precacheListOf(b.files),
+        'the touched asset changes the precache list',
+      )
+      assert.notEqual(hashOf(a, swA), hashOf(b, swB))
+    } finally {
+      await writeFile(touched, original)
+      await rm(first, { recursive: true, force: true })
+      await rm(second, { recursive: true, force: true })
+    }
   })
 })
