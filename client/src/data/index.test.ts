@@ -1,6 +1,7 @@
 import { ApiError } from '../api.ts'
 import {
   clearAllData,
+  ensureLoaded,
   handleStreamError,
   registry,
   request,
@@ -120,6 +121,29 @@ describe('the global 401 interceptor', () => {
     await clearAllData() // another call's 401 cleared everything meanwhile
     await pending
     assert.deepEqual(registry.get('me'), initialCollectionState())
+  })
+})
+
+describe('ensureLoaded vs clearAllData', () => {
+  it('a boot in flight during clearAllData does not strand the collection idle after re-login', async () => {
+    // Final review, Important 1: clearAllData must drop the inFlight map
+    // as well. Without that, a re-login ensureLoaded that arrives while
+    // the pre-401 boot is still in flight shares that stale entry — the
+    // run is epoch-guarded and loads nothing — and the collection stays
+    // permanently idle (bare Loading, no Retry).
+    meHandler = (res) => {
+      setTimeout(() => {
+        jsonReply(res, 200, me)
+      }, 150)
+    }
+    await clearAllData()
+    const staleBoot = ensureLoaded('me') // the pre-401 boot, in flight
+    await new Promise((resolve) => setTimeout(resolve, 30)) // the fetch is out
+    await clearAllData() // the 401: stores cleared, the epoch moved
+    const reloginBoot = ensureLoaded('me') // the post-login boot
+    await Promise.all([staleBoot, reloginBoot])
+    assert.equal(registry.get('me').status, 'ready')
+    assert.deepEqual(registry.get('me').data, me)
   })
 })
 

@@ -42,10 +42,16 @@ const messageOf = (error: unknown): string =>
 // when it starts and discards its result if the epoch moved.
 let epoch = 0
 
-/** 401 / logout: drop every store and the IndexedDB cache. */
+/** 401 / logout: drop every store, the IndexedDB cache and the in-flight
+ *  boots. The inFlight clear matters (final review, Important 1): a boot in
+ *  flight during the clear is epoch-guarded and loads nothing, so a
+ *  re-login ensureLoaded that shared its stale entry would leave the
+ *  collection permanently idle. The old runs are harmless — their finally
+ *  delete is a no-op on the absent keys. */
 export const clearAllData = async (): Promise<void> => {
   epoch += 1
   registry.clearAll()
+  inFlight.clear()
   debouncedRefetch.cancelAll()
   streamErrorRefetch.cancelAll()
   await clearCached()
