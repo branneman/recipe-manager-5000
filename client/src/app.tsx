@@ -9,7 +9,7 @@ import {
 } from './data/index.ts'
 import { Login } from './login.tsx'
 import { matchRoute, navigate } from './router.ts'
-import type { Route, RouteName } from './router.ts'
+import type { Route } from './router.ts'
 import { THEME_STORAGE_KEY, nextTheme, resolveTheme } from './theme.ts'
 import type { ThemeMode } from './theme.ts'
 import { useEffect, useState } from 'react'
@@ -21,13 +21,14 @@ import { MealPlanView } from './pages/meal-plans/view.tsx'
 import { RecipeEdit } from './pages/recipes/edit.tsx'
 import { RecipeList } from './pages/recipes/list.tsx'
 import { RecipeView } from './pages/recipes/view.tsx'
+import { ShoppingList } from './pages/shopping-list/index.tsx'
 
 import { ToastHost } from './components/toast.tsx'
 
 // The app shell (spec §8.6): header with nav links, theme toggle and
-// logout; the auth gate; the router outlet below the header. The recipes
-// screens (Task 2.5) and the meal-plan screens (Task 2.6) are real; the
-// shopping-list route still renders a titled placeholder until Task 2.7.
+// logout; the auth gate; the router outlet below the header. All screens are
+// real now: recipes (Task 2.5), meal plans (Task 2.6) and the shopping list
+// (Task 2.7).
 //
 // The auth gate is rewired through the data layer (Task 2.4, controller
 // ruling): 'me' is a registry collection and the shell renders login vs app
@@ -65,30 +66,8 @@ const readStoredTheme = (): unknown => {
   }
 }
 
-const SCREEN_TITLES: Record<RouteName, string> = {
-  recipes: 'Recipes',
-  recipe: 'Recipe',
-  'recipe-edit': 'Edit recipe',
-  'meal-plans': 'Meal plans',
-  'meal-plan': 'Meal plan',
-  'meal-plan-edit': 'Edit meal plan',
-  'meal-plan-select-recipe': 'Select recipe',
-  'shopping-list': 'Shopping list',
-}
-
-const RouteScreen = ({ route }: { readonly route: Route }) => (
-  <section>
-    <h1>{SCREEN_TITLES[route.name]}</h1>
-    <p className="placeholder">This screen arrives in a later phase-2 task.</p>
-    {Object.keys(route.params).length > 0 && (
-      <pre className="placeholder">{JSON.stringify(route.params, null, 2)}</pre>
-    )}
-  </section>
-)
-
-// The router outlet: the recipes screens (Task 2.5) and the meal-plan
-// screens (Task 2.6) are real; the shopping-list route keeps its titled
-// placeholder until Task 2.7.
+// The router outlet: every route renders its real screen — recipes
+// (Task 2.5), meal plans (Task 2.6), the shopping list (Task 2.7).
 //
 // Every param-carrying screen gets a key derived from the route params
 // (controller-carried item, Task 2.5 review): without it React reuses the
@@ -118,8 +97,11 @@ const Outlet = ({ route }: { readonly route: Route }) => {
           meal={route.params.meal ?? ''}
         />
       )
+    case 'shopping-list':
+      return <ShoppingList />
     default:
-      return <RouteScreen route={route} />
+      // Unreachable: every RouteName is a real screen above.
+      return null
   }
 }
 

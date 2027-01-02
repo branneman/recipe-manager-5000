@@ -98,10 +98,6 @@ button:disabled {
   opacity: 0.7;
 }
 
-.placeholder {
-  opacity: 0.7;
-}
-
 .login form {
   display: flex;
   flex-direction: column;
@@ -411,4 +407,71 @@ table.recipes a {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
+}
+
+/* The shopping-list screen (Task 2.7). Every interactive control keeps the
+   global >= 44 px touch floor (spec §8.6): the drag handle gets an explicit
+   44 px box, the row text button and the inline edit input inherit the
+   floor from the global button / .field input rules. */
+.shopping-list {
+  list-style: none;
+  margin: 0 0 1rem;
+  padding: 0;
+}
+
+.item-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin-bottom: 0.5rem;
+}
+
+.item-row.dragging {
+  opacity: 0.5;
+}
+
+.drag-handle {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  touch-action: none; /* the drag owns the gesture, not the scroller */
+  cursor: grab;
+}
+
+.move-button {
+  min-width: 44px;
+  padding: 0.5rem;
+}
+
+.item-text {
+  flex: 1 1 auto;
+  min-height: 44px;
+  padding: 0.25rem 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: text;
+}
+
+.item-edit-input {
+  flex: 1 1 auto;
+  font: inherit;
+  min-height: 44px;
+  padding: 0.5rem;
+  border: 1px solid currentcolor;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+}
+
+.shopping-add {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-end;
+}
+
+.shopping-add .field {
+  flex: 1 1 auto;
 }
