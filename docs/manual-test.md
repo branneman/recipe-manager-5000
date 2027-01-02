@@ -326,11 +326,12 @@ WebView behavior — those items are tagged 🔲 MANUAL.
 **Every scenario in this section requires a PRODUCTION build** (`npm run
 build:client`, the tab-1 server serving `client/dist`). In dev mode
 (`npm run dev:client`) there is **no service worker at all** — watch mode
-emits no `sw.js` and the app registers none, saying so with one explicit
-console line — so no SW scenario (offline launch, update banner, 426) can be
-run against a dev build. This amends the earlier "a controlling SW may serve
-one stale shell" caveat: that situation cannot arise anymore, because dev
-mode never registers a SW.
+emits no `sw.js` and the app does not register one (an explicit production-
+only feature gate in the code; dev builds register no SW) — so no SW
+scenario (offline launch, update banner, 426) can be run against a dev
+build. This amends the earlier "a controlling SW may serve one stale shell"
+caveat: that situation cannot arise anymore, because dev mode never
+registers a SW.
 
 - [ ] 🔲 MANUAL (a) **Offline launch:** with the app loaded and SW-controlled
       (Setup steps 2–4), stop the tab-1 server (or go airplane mode) and
@@ -368,6 +369,7 @@ mode never registers a SW.
       Revert the bump afterwards. ✅ MACHINE-UNIT: the `shouldAutoReload` loop
       guard and the once-per-session controllerchange reload tests.
 - [ ] 🔲 MANUAL (e) **Dev-mode caveat (note):** in dev mode there is NO
-      service worker at all — no offline launch, no update banner, no 426
-      auto-reload; all SW scenarios require a PRODUCTION build. The app prints
-      one explicit `console.info` line saying the SW is not registered in dev.
+      service worker at all — dev builds do not register the SW (watch mode
+      emits no `sw.js`; registration is gated to production builds in the
+      code) — so no offline launch, no update banner, no 426 auto-reload;
+      all SW scenarios require a PRODUCTION build.

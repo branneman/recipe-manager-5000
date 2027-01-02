@@ -24,14 +24,11 @@ createRoot(container).render(
 // in PRODUCTION builds only. __RM5K_MODE__ is injected by client/build.ts
 // pass 1 (a dedicated define — eslint bars `process` in client/src, so
 // process.env.NODE_ENV cannot be read here). Development mode registers
-// nothing and says so explicitly — an explicit mode gate, not a silent
-// catch; SW cache-first shells during dev are harmful, and watch mode emits
-// no sw.js at all.
+// nothing: an explicit feature gate in code, not silent error handling —
+// SW cache-first shells during dev are harmful, and watch mode emits no
+// sw.js at all. No dev-mode logging: the house no-console rule for
+// client/src outranks the earlier explicit-line ruling (controller ruling,
+// amending ruling 1); docs/manual-test.md documents the dev-mode gate.
 if (__RM5K_MODE__ === 'production') {
   void registerServiceWorker()
-} else {
-  // eslint-disable-next-line no-console -- controller ruling 1 requires this one explicit dev-mode line
-  console.info(
-    'RM5K dev mode: the service worker is not registered (production builds only).',
-  )
 }
