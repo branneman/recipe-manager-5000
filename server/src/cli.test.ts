@@ -1,4 +1,4 @@
-import { findByEmail, verifyLogin } from './auth/users.ts'
+import { findByEmail, listUsers, verifyLogin } from './auth/users.ts'
 import { makeReadHidden, run } from './cli.ts'
 import type { CliDeps } from './cli.ts'
 import { applyMigrations } from './db/migrate.ts'
@@ -274,6 +274,72 @@ describe('users add', () => {
       assert.equal(duplicate, 1)
       assert.match(h.stderr.join('\n'), /already exists/)
       assert.equal(h.prompts.length, 1)
+    } finally {
+      h.cleanup()
+    }
+  })
+  it('trims a padded email and creates the account under the trimmed address (final review, Important 2)', async () => {
+    const h = makeHarness({ passwords: ['correct horse'] })
+    try {
+      const code = await run(['users', 'add', '  Anna@Example.com  '], h.deps)
+      assert.equal(code, 0)
+      assert.match(h.stdout.join('\n'), /created anna@example\.com \(/)
+      const user = withDb(h, (db) => findByEmail(db, 'anna@example.com'))
+      assert.notEqual(user, null)
+      assert.equal(user?.email, 'anna@example.com')
+      // The account can actually log in with the trimmed address.
+      const verified = await withDb(h, (db) =>
+        verifyLogin(db, 'anna@example.com', 'correct horse'),
+      )
+      assert.deepEqual(verified, user)
+    } finally {
+      h.cleanup()
+    }
+  })
+
+  it('refuses a whitespace-only email, non-zero, without prompting (final review, Important 2)', async () => {
+    const h = makeHarness({ passwords: ['correct horse'] })
+    try {
+      const code = await run(['users', 'add', '   '], h.deps)
+      assert.equal(code, 1)
+      assert.match(h.stderr.join('\n'), /invalid email/)
+      assert.deepEqual(h.prompts, [])
+      assert.equal(
+        withDb(h, (db) => listUsers(db).length),
+        0,
+      )
+    } finally {
+      h.cleanup()
+    }
+  })
+
+  it('refuses an email without @, non-zero, without prompting (final review, Important 2)', async () => {
+    const h = makeHarness({ passwords: ['correct horse'] })
+    try {
+      const code = await run(['users', 'add', 'anna.example.com'], h.deps)
+      assert.equal(code, 1)
+      assert.match(h.stderr.join('\n'), /invalid email/)
+      assert.deepEqual(h.prompts, [])
+      assert.equal(
+        withDb(h, (db) => listUsers(db).length),
+        0,
+      )
+    } finally {
+      h.cleanup()
+    }
+  })
+
+  it('refuses an email with inner whitespace, non-zero, without prompting (final review, Important 2)', async () => {
+    const h = makeHarness({ passwords: ['correct horse'] })
+    try {
+      const code = await run(['users', 'add', 'anna @example.com'], h.deps)
+      assert.equal(code, 1)
+      assert.match(h.stderr.join('\n'), /invalid email/)
+      assert.deepEqual(h.prompts, [])
+      assert.equal(
+        withDb(h, (db) => listUsers(db).length),
+        0,
+      )
     } finally {
       h.cleanup()
     }

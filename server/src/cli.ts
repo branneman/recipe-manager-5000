@@ -153,7 +153,7 @@ export const run = async (argv: string[], deps: CliDeps): Promise<number> => {
 
 const runUsers = async (argv: string[], deps: CliDeps): Promise<number> => {
   const [subcommand, ...rest] = argv
-  const email = rest[0]
+  const rawEmail = rest[0]
 
   if (subcommand === 'list' && rest.length === 0) {
     return withDb(deps, (db) => {
@@ -162,6 +162,24 @@ const runUsers = async (argv: string[], deps: CliDeps): Promise<number> => {
       }
       return 0
     })
+  }
+
+  // Final review, Important 2: the email is trimmed and shape-checked
+  // BEFORE any lookup or store. The lookup (findByEmail) is
+  // whitespace-exact, so a padded email was stored verbatim and the
+  // account could never log in; a malformed email fails loudly here,
+  // before the duplicate/unknown check and before any password prompt.
+  const email = typeof rawEmail === 'string' ? normalizeEmail(rawEmail) : null
+  if (
+    email === null &&
+    typeof rawEmail === 'string' &&
+    rest.length === 1 &&
+    (subcommand === 'add' || subcommand === 'passwd' || subcommand === 'remove')
+  ) {
+    deps.err(
+      `rm5k: invalid email ${JSON.stringify(rawEmail)} — expected one address like anna@example.com (surrounding whitespace is trimmed; no inner whitespace; must contain @)`,
+    )
+    return 1
   }
 
   if (
@@ -228,6 +246,18 @@ const runUsers = async (argv: string[], deps: CliDeps): Promise<number> => {
 
   deps.err(USAGE)
   return 2
+}
+
+// Trims the email and checks the basic shape: non-empty after trimming,
+// contains @, no whitespace anywhere inside. Returns the trimmed email, or
+// null when the shape is wrong (final review, Important 2 — the lookup is
+// whitespace-exact, so only the canonical trimmed form may reach it).
+const normalizeEmail = (raw: string): string | null => {
+  const trimmed = raw.trim()
+  if (trimmed === '' || !trimmed.includes('@') || /\s/.test(trimmed)) {
+    return null
+  }
+  return trimmed
 }
 
 // Prompts for a password with no echo. Returns the password, or null after
