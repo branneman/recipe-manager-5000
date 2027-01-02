@@ -1,6 +1,8 @@
 import { ApiError } from '../api.ts'
 import { OfflineError } from '../online.ts'
 import { getPwaState } from '../pwa.ts'
+import { fakeBroadcastChannelInstances } from './fake-broadcast-channel.ts'
+import { putCached } from './idb.ts'
 import {
   clearAllData,
   ensureLoaded,
@@ -43,6 +45,14 @@ before(async () => {
     if (req.url === '/api/me') {
       meRequests += 1
       meHandler(res)
+      return
+    }
+    if (req.url === '/api/always-401') {
+      // A dedicated 401 route (Task 3.5 tests): keeps a test's 401 independent
+      // of how many /api/me requests other tests leave in flight.
+      jsonReply(res, 401, {
+        error: { code: 'unauthorized', message: 'Authentication required' },
+      })
       return
     }
     res.writeHead(404).end()
@@ -92,6 +102,9 @@ const poll = async (
   return false
 }
 
+const sleep = (ms: number): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, ms))
+
 // navigator.onLine stubbing for the offline-refusal tests (Node's navigator
 // carries no onLine; the real descriptor is restored after each use).
 const realNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
@@ -107,6 +120,155 @@ const stubOnLine = (onLine: boolean): void => {
 const restoreNavigator = (): void => {
   if (realNavigator !== undefined) {
     Object.defineProperty(globalThis, 'navigator', realNavigator)
+  }
+}
+
+// --- a minimal in-memory IndexedDB fake (Task 3.5 tests) -------------------
+// idb.ts reads the indexedDB global at call time, so each test installs its
+// own fake and restores the real (absent) global afterwards. writeDelayMs
+// holds a cache write in flight so a 401 can land mid-write; the write
+// counters let a test wait until the write is actually under way instead of
+// guessing with a fixed sleep. Writes commit at transaction completion, like
+// real IndexedDB.
+
+class FakeIdbRequest {
+  onsuccess: (() => void) | null = null
+  onerror: (() => void) | null = null
+  onupgradeneeded: (() => void) | null = null
+  onblocked: (() => void) | null = null
+  result: unknown = undefined
+  error: unknown = null
+}
+
+class FakeIdbObjectStore {
+  readonly data: Map<string, unknown>
+  readonly pending: Array<readonly [unknown, string]> = []
+
+  constructor(data: Map<string, unknown>) {
+    this.data = data
+  }
+
+  get(key: string): FakeIdbRequest {
+    const request = new FakeIdbRequest()
+    setTimeout(() => {
+      request.result = this.data.get(key)
+      request.onsuccess?.()
+    }, 0)
+    return request
+  }
+
+  put(value: unknown, key: string): void {
+    this.pending.push([value, key])
+  }
+
+  commit(): void {
+    for (const [value, key] of this.pending) this.data.set(key, value)
+    this.pending.length = 0
+  }
+}
+
+class FakeIdbTransaction {
+  oncomplete: (() => void) | null = null
+  onerror: (() => void) | null = null
+  readonly store: FakeIdbObjectStore
+
+  constructor(store: FakeIdbObjectStore, delayMs: number, onDone: () => void) {
+    this.store = store
+    setTimeout(() => {
+      this.store.commit()
+      onDone()
+      this.oncomplete?.()
+    }, delayMs)
+  }
+
+  objectStore(): FakeIdbObjectStore {
+    return this.store
+  }
+}
+
+class FakeIdbDatabase {
+  readonly stores = new Map<string, Map<string, unknown>>()
+  readonly owner: FakeIDB
+
+  constructor(owner: FakeIDB) {
+    this.owner = owner
+  }
+
+  readonly objectStoreNames = {
+    contains: (name: string): boolean => this.stores.has(name),
+  }
+
+  createObjectStore(name: string): void {
+    this.stores.set(name, new Map())
+  }
+
+  transaction(name: string, mode: string): FakeIdbTransaction {
+    const data = this.stores.get(name) ?? new Map<string, unknown>()
+    const store = new FakeIdbObjectStore(data)
+    if (mode === 'readwrite') {
+      this.owner.writesStarted += 1
+      return new FakeIdbTransaction(store, this.owner.writeDelayMs, () => {
+        this.owner.writesCompleted += 1
+      })
+    }
+    return new FakeIdbTransaction(store, 0, () => {})
+  }
+
+  close(): void {}
+}
+
+class FakeIDB {
+  writeDelayMs = 0
+  deleteDelayMs = 0
+  writesStarted = 0
+  writesCompleted = 0
+  db: FakeIdbDatabase | null = null
+
+  open(): FakeIdbRequest {
+    const request = new FakeIdbRequest()
+    setTimeout(() => {
+      if (this.db === null) {
+        this.db = new FakeIdbDatabase(this)
+        request.result = this.db
+        request.onupgradeneeded?.()
+      } else {
+        request.result = this.db
+      }
+      request.onsuccess?.()
+    }, 0)
+    return request
+  }
+
+  deleteDatabase(): FakeIdbRequest {
+    const request = new FakeIdbRequest()
+    setTimeout(() => {
+      this.db = null
+      request.onsuccess?.()
+    }, this.deleteDelayMs)
+    return request
+  }
+
+  /** The cached snapshot for a collection, or null when there is none. */
+  snapshot(name: string): unknown {
+    return this.db?.stores.get(name)?.get('snapshot') ?? null
+  }
+}
+
+const realIndexedDB = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB')
+
+/** Installs the fake; returns the restore function. */
+const installFakeIndexedDB = (fake: FakeIDB): (() => void) => {
+  Object.defineProperty(globalThis, 'indexedDB', {
+    value: fake,
+    configurable: true,
+    writable: true,
+  })
+  return () => {
+    if (realIndexedDB === undefined) {
+      Reflect.deleteProperty(globalThis, 'indexedDB')
+      return
+    }
+    Object.defineProperty(globalThis, 'indexedDB', realIndexedDB)
   }
 }
 
@@ -318,6 +480,151 @@ describe('optimisticMutation rollback on an offline write (Task 3.3, Review Focu
       )
     } finally {
       restoreNavigator()
+    }
+  })
+})
+
+describe('cross-tab clear on 401/logout (Task 3.5, owner decision 2)', () => {
+  // The BroadcastChannel global is faked for this whole file: the fake is
+  // installed on import of ./fake-broadcast-channel.ts, which the import
+  // sort keeps above ./index.ts — so the data module's load-time
+  // subscription creates its channel on the fake. Instance #0 is that
+  // channel (no other code in this process creates one).
+  const dataChannel = () => {
+    const channel = fakeBroadcastChannelInstances[0]
+    assert.ok(channel !== undefined, 'the data module must hold a channel')
+    return channel
+  }
+
+  it('a local clearAllData() broadcasts exactly one clear on channel rm5k', async () => {
+    const channel = dataChannel()
+    assert.equal(channel.name, 'rm5k')
+    const before = channel.posted.length
+    await clearAllData()
+    assert.equal(
+      channel.posted.length - before,
+      1,
+      'exactly one broadcast per local clear',
+    )
+    assert.deepEqual(channel.posted[channel.posted.length - 1], {
+      type: 'clear',
+    })
+  })
+
+  it('a simulated remote clear clears the registry + cache without re-broadcasting', async () => {
+    const fake = new FakeIDB()
+    const restore = installFakeIndexedDB(fake)
+    try {
+      await clearAllData()
+      await putCached('me', me)
+      registry.applySnapshot('me', me)
+      registry.applySnapshot('recipes', [])
+      assert.notEqual(fake.snapshot('me'), null, 'the cache is seeded')
+      const channel = dataChannel()
+      const postedBefore = channel.posted.length
+      channel.dispatch({ type: 'clear' }) // another tab's 401/logout
+      // The handler runs the local clear: the registry drop is synchronous,
+      // the cache delete is queued behind idb.ts's serialization queue.
+      assert.deepEqual(registry.get('me'), initialCollectionState())
+      assert.deepEqual(registry.get('recipes'), initialCollectionState())
+      const cacheCleared = await poll(() => fake.snapshot('me') === null, 2000)
+      assert.equal(
+        cacheCleared,
+        true,
+        'the remote clear must empty the IndexedDB cache',
+      )
+      assert.equal(
+        channel.posted.length - postedBefore,
+        0,
+        'a received clear must not re-broadcast (no ping-pong)',
+      )
+    } finally {
+      restore()
+    }
+  })
+})
+
+describe('the inFlight finally-delete race guard (Task 3.5)', () => {
+  it("a stale boot's finally does not delete a re-login run's fresh entry", async () => {
+    // clearAllData drops the inFlight map; a re-login ensureLoaded then sets
+    // a NEW run under the same name. When the pre-clear boot's finally
+    // fires, it must not delete that fresh entry — otherwise a third
+    // ensureLoaded would start a duplicate boot instead of sharing it.
+    meHandler = (res) => {
+      setTimeout(() => {
+        jsonReply(res, 200, me)
+      }, 150)
+    }
+    await clearAllData()
+    meRequests = 0
+    const staleBoot = ensureLoaded('me') // the pre-clear boot, in flight
+    await sleep(30) // its fetch is out
+    await clearAllData() // the 401: stores cleared, the inFlight map dropped
+    const reloginBoot = ensureLoaded('me') // the post-login boot, fresh entry
+    await staleBoot // the stale run's finally fires now
+    const third = ensureLoaded('me')
+    const shared = third === reloginBoot
+    // Await every boot before asserting, so a red run leaves no stray
+    // fetches that would land in the next test.
+    await Promise.all([reloginBoot, third])
+    assert.equal(
+      shared,
+      true,
+      "the fresh inFlight entry must survive the stale run's finally",
+    )
+    assert.equal(meRequests, 2, 'no duplicate boot was started')
+    assert.equal(registry.get('me').status, 'ready')
+    assert.deepEqual(registry.get('me').data, me)
+  })
+})
+
+describe('the 401-during-cache-write guard (Task 3.5)', () => {
+  it('a 401 landing mid-write leaves the cache clear when revalidate resolves', async () => {
+    const fake = new FakeIDB()
+    fake.writeDelayMs = 200
+    const restore = installFakeIndexedDB(fake)
+    try {
+      // revalidate's GET is always answered; the 401 comes from the dedicated
+      // /api/always-401 route, so stray /api/me requests from other tests
+      // cannot disturb the scenario.
+      meHandler = (res) => {
+        setTimeout(() => {
+          jsonReply(res, 200, me)
+        }, 10)
+      }
+      await clearAllData()
+      const pending = revalidate('me')
+      const writeUnderWay = await poll(
+        () => fake.writesStarted === 1 && fake.writesCompleted === 0,
+        2000,
+      )
+      assert.equal(
+        writeUnderWay,
+        true,
+        'the slow cache write must be in flight',
+      )
+      const other = request(`${base}/api/always-401`).then(
+        () => null,
+        (caught: unknown) => caught,
+      )
+      await pending
+      // At revalidate's resolution the pre-clear snapshot must already be
+      // gone: the post-write epoch re-check re-clears the cache before the
+      // run resolves. (Discriminating: without that re-check the 401's own
+      // delete — serialized behind the write by idb.ts's queue — lands a
+      // macrotask later, so the cache is still dirty at this point.)
+      assert.equal(
+        fake.snapshot('me'),
+        null,
+        'the cache must be clear when revalidate resolves',
+      )
+      const error = await other
+      assert.ok(error instanceof ApiError)
+      assert.equal(error.status, 401)
+      assert.equal(fake.snapshot('me'), null, 'the cache stays clear')
+      assert.deepEqual(registry.get('me'), initialCollectionState())
+    } finally {
+      restore()
     }
   })
 })

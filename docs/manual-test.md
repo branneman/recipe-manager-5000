@@ -249,6 +249,15 @@ WebView behavior — those items are tagged 🔲 MANUAL.
       phone + a desktop browser), add/reorder/delete a shopping item on one →
       the other updates within a couple of seconds without a reload. (Machine e2e
       covers two tabs in one browser; two real devices is the owner's check.)
+- [ ] 🔲 MANUAL (two tabs, Task 3.5 cross-tab clear): with the app open in
+      tab A and tab B, both logged in, log out in tab A → tab B drops to the
+      login screen immediately on the broadcast (well within one SSE retry
+      interval — no reload needed) and its IndexedDB cache is empty
+      (devtools → Application → IndexedDB: the `rm5k` database is gone).
+      ✅ MACHINE-UNIT: the cross-tab tests — a local clear broadcasts exactly
+      once, a simulated remote clear clears the registry + cache without
+      re-broadcasting (no ping-pong) (`client/src/data/cross-tab.test.ts`,
+      `client/src/data/index.test.ts`).
 
 ## 10. Scroll restoration (Task 2.8; legacy spec of record)
 

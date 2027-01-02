@@ -89,6 +89,37 @@ intact and building until phase 7.
   clear again. No `fake-indexeddb` devDep (plan-author call): verified in the
   browser e2e runs and by the on-device spike.
 
+## Data-layer hardening (phase 3, Task 3.5)
+
+- **Cross-tab clear on 401/logout** (`client/src/data/cross-tab.ts` +
+  `client/src/data/index.ts`, owner decision 2): a 401 or logout in one tab
+  now drops the OTHER tabs' stores and IndexedDB cache too — without this, a
+  401 in tab A left tab B's user data intact on a shared device.
+  `BroadcastChannel('rm5k')` carries a single `{type:'clear'}` message.
+  `clearAllData()` is split into the local clear (the unchanged existing
+  body) plus the broadcast; the broadcast goes out FIRST, so a blocked local
+  delete cannot delay the other tabs' clear. The module subscribes once at
+  load: a received clear runs the local clear only — the epoch bump inside it
+  invalidates the receiving tab's in-flight boots as well — and never
+  re-broadcasts (no ping-pong). The channel is created lazily on first use;
+  the `typeof BroadcastChannel !== 'undefined'` availability guard is feature
+  detection, not error swallowing — named in the ratified list under
+  "Decisions record" below (controller ruling, Task 3.5).
+- **The `inFlight` finally-delete race guard** (`ensureLoaded` in
+  `client/src/data/index.ts`): a run's `finally` deletes its map entry only
+  when the map still holds THAT run (`if (inFlight.get(name) === run)`). A
+  `clearAllData` meanwhile dropped the map and a re-login `ensureLoaded` may
+  have set a fresh entry under the same name; the stale run's finally must
+  not delete it, or a third `ensureLoaded` would start a duplicate boot
+  instead of sharing the fresh run.
+- **DB_VERSION forward note** (`client/src/data/idb.ts`): the wrapper's
+  `DB_VERSION` constant must be bumped whenever an object store is ever added
+  (or a store's record scheme changes), with the migration path in
+  `onupgradeneeded`. Today `onupgradeneeded` creates every collection's store
+  idempotently (`if (!db.objectStoreNames.contains(name))`), so a version
+  bump plus the new `createObjectStore` call is the whole migration — existing
+  stores and their snapshots carry over untouched.
+
 ## Boot sequence (client)
 
 1. `client/src/boot.ts` (pre-paint, classic blocking script): sets
@@ -207,6 +238,11 @@ restoration; the retry-while-growing loop is retained as the safety net).
     sessionStorage load (`loadRecipesListUiState`) and save
     (`saveRecipesListUiState`): a blocked storage reads as the defaults,
     and the state simply does not persist.
+  - `client/src/data/cross-tab.ts` — the
+    `typeof BroadcastChannel !== 'undefined'` availability guard (named here
+    per controller ruling, Task 3.5): this is FEATURE DETECTION, not error
+    swallowing — older browsers without BroadcastChannel simply get no
+    cross-tab clear; the local clear is unaffected.
 
 ### Parity deviations flagged for owner review
 

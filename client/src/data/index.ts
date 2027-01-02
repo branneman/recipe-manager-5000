@@ -2,6 +2,7 @@ import { ApiError, api } from '../api.ts'
 import type { ApiOptions } from '../api.ts'
 import { OFFLINE_WRITE_MESSAGE, OfflineError, isOnline } from '../online.ts'
 import { handleForceUpdate } from '../pwa.ts'
+import { broadcastDataClear, onRemoteDataClear } from './cross-tab.ts'
 import {
   createDebouncedRefetch,
   shouldRefetch,
@@ -44,13 +45,13 @@ const messageOf = (error: unknown): string =>
 // when it starts and discards its result if the epoch moved.
 let epoch = 0
 
-/** 401 / logout: drop every store, the IndexedDB cache and the in-flight
- *  boots. The inFlight clear matters (final review, Important 1): a boot in
- *  flight during the clear is epoch-guarded and loads nothing, so a
+/** 401 / logout, LOCAL part: drop every store, the IndexedDB cache and the
+ *  in-flight boots. The inFlight clear matters (final review, Important 1): a
+ *  boot in flight during the clear is epoch-guarded and loads nothing, so a
  *  re-login ensureLoaded that shared its stale entry would leave the
  *  collection permanently idle. The old runs are harmless — their finally
- *  delete is a no-op on the absent keys. */
-export const clearAllData = async (): Promise<void> => {
+ *  delete is a no-op on the absent keys (and guarded, see ensureLoaded). */
+const clearLocalData = async (): Promise<void> => {
   epoch += 1
   registry.clearAll()
   inFlight.clear()
@@ -58,6 +59,25 @@ export const clearAllData = async (): Promise<void> => {
   streamErrorRefetch.cancelAll()
   await clearCached()
 }
+
+/**
+ * 401 / logout: the local clear plus the cross-tab broadcast (Task 3.5,
+ * owner decision 2) — a 401 in one tab must not leave another tab's stores
+ * and IndexedDB cache intact on a shared device. The broadcast goes out
+ * FIRST: a blocked local delete must not delay the other tabs' clear. The
+ * signature is unchanged for all existing callers.
+ */
+export const clearAllData = async (): Promise<void> => {
+  broadcastDataClear()
+  await clearLocalData()
+}
+
+// The module subscribes once: a remote clear (another tab's 401/logout) runs
+// the LOCAL clear only — the epoch bump inside it invalidates this tab's
+// in-flight boots too. It never re-broadcasts (no ping-pong).
+onRemoteDataClear(() => {
+  void clearLocalData()
+})
 
 /**
  * The one wrapper every client call goes through. A 401 from any call runs
@@ -164,7 +184,11 @@ export const ensureLoaded = <N extends CollectionName>(
   if (existing !== undefined) return existing
   if (registry.get(name).status !== 'idle') return Promise.resolve()
   const run = boot(name).finally(() => {
-    inFlight.delete(name)
+    // The parked race guard (Task 3.5): a clearAllData meanwhile dropped the
+    // map and a re-login ensureLoaded may have set a NEW run under this
+    // name — the stale run's finally must not delete that fresh entry,
+    // or a third ensureLoaded would start a duplicate boot.
+    if (inFlight.get(name) === run) inFlight.delete(name)
   })
   inFlight.set(name, run)
   return run

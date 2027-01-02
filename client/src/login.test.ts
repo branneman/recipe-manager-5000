@@ -1,4 +1,8 @@
 import { ApiError } from './api.ts'
+// Installs the fake BroadcastChannel before ./data/index.ts is evaluated:
+// the data module subscribes to remote clears at module load, and Node's
+// real BroadcastChannel would hold the test process's event loop open.
+import './data/fake-broadcast-channel.ts'
 import { registry } from './data/index.ts'
 import type { Me } from './data/store.ts'
 import { login } from './login.ts'
