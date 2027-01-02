@@ -188,12 +188,25 @@ restoration; the retry-while-growing loop is retained as the safety net).
 
 ### Ratified deviation
 
-- **Silent catches in `client/src/data/idb.ts`** — best-effort cache
-  semantics (controller ruling 2027-01-02, from the Task 2.4 review, ratified):
-  when IndexedDB is unavailable or blocked (private browsing), reads answer
-  null and writes no-op. A cache failure must never break the app; absence is
-  handled by revalidate, and the network remains the source of truth. The
-  same trade-off `app.tsx` makes for a blocked localStorage.
+- **Silent catches at the client's storage edges** — best-effort
+  semantics (controller ruling 2027-01-02, from the Task 2.4 review,
+  ratified). The ratified scope names ALL sites of this family, so the
+  ratification is unambiguous (final review, disagreement 3, controller
+  ruled: agree):
+  - `client/src/data/idb.ts` — when IndexedDB is unavailable or blocked
+    (private browsing), reads answer null and writes no-op. A cache
+    failure must never break the app; absence is handled by revalidate,
+    and the network remains the source of truth.
+  - `client/src/app.tsx` — the theme's localStorage read
+    (`readStoredTheme`) and write (`applyTheme`): a blocked storage reads
+    as no stored value, and the theme still applies for the session.
+  - `client/src/boot.ts` — the pre-paint theme script's localStorage
+    read: a blocked storage falls back to the OS preference, as with no
+    stored value.
+  - `client/src/pages/recipes/helpers.ts` — the recipes list UI state's
+    sessionStorage load (`loadRecipesListUiState`) and save
+    (`saveRecipesListUiState`): a blocked storage reads as the defaults,
+    and the state simply does not persist.
 
 ### Parity deviations flagged for owner review
 
